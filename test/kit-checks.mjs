@@ -119,6 +119,45 @@ export async function focusChecks({ browser, base, assert, path = '', row, name,
   } finally { await ctx.close(); }
 }
 
+// The phone's text made larger: Chrome zooms the page, so 150% lays a 390 px phone out 260 px wide and 200% at 195 px.
+// On each of the sample's screens (hashes), at both: nothing runs past the screen's edge (a table scrolls inside its
+// box), and no row's name is squeezed under 60 px (a letter a line). sheet: { hash, open: [clicks] }, a sheet whose
+// buttons and fields stay inside it. init: a script for the page first; query: '' for a page with no sample.
+export async function zoomChecks({ browser, base, assert, hashes, sheet = null, init = null, query = '?demo' }) {
+  for (const width of [260, 195]) {
+    const ctx = await browser.newContext({ viewport: { width, height: Math.round(width * 2.16) }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    try {
+      if (init) await ctx.addInitScript(init);
+      const page = await ctx.newPage();
+      const over = sel => page.evaluate(sel => {
+        const seen = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden'; };
+        // the screen's width (a phone's layout viewport, innerWidth, stretches to what overflows it)
+        const edge = sel === 'dialog[open]' ? document.querySelector(sel).getBoundingClientRect().right : document.documentElement.clientWidth;
+        const name = el => `${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).split(' ')[0] : ''} "${el.textContent.trim().slice(0, 24)}"`;
+        return { wide: [...document.querySelectorAll(sel + ' *')].filter(el => seen(el) && !el.closest('.tbl') && el.getBoundingClientRect().right > edge + 1).map(el => `${name(el)} to ${Math.round(el.getBoundingClientRect().right)}`).slice(0, 4),
+          thin: [...document.querySelectorAll(sel + ' .row .t')].filter(el => seen(el) && el.getBoundingClientRect().width < 60).map(el => `${name(el)} ${Math.round(el.getBoundingClientRect().width)} px`).slice(0, 4),
+          scroll: document.documentElement.scrollWidth };
+      }, sel);
+      for (const hash of hashes) {
+        await page.goto('about:blank');
+        await page.goto(base + query + hash);
+        await page.waitForFunction(() => document.querySelector('#app a[href], #app button, main button'));
+        await page.evaluate(() => document.fonts.ready);
+        const got = await over('body');
+        assert.deepEqual([got.scroll <= width, got.wide, got.thin], [true, [], []], `${query}${hash} at ${width} px (text at ${Math.round(39000 / width)}%): ${JSON.stringify(got)}`);
+      }
+      if (sheet) {
+        await page.goto('about:blank');
+        await page.goto(base + query + sheet.hash);
+        for (const s of sheet.open) await page.click(s);
+        await page.waitForSelector('dialog[open]');
+        const got = await over('dialog[open]');
+        assert.deepEqual(got.wide, [], `a sheet at ${width} px: ${JSON.stringify(got.wide)}`);
+      }
+    } finally { await ctx.close(); }
+  }
+}
+
 // Chromium's own accessibility tree for the page (what a screen reader is given): [{ role, name, description }] for
 // every node that isn't ignored, from the DevTools protocol.
 export async function axNodes(page) {

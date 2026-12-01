@@ -590,6 +590,12 @@ export async function appChecks({ page, ctx, base, assert, problems }) {
   await serveStandIns(page);   // once this page is connected below, its card asks the apps too
   await checkATag({ page, base, assert });
   await writeOver({ page, assert });
+  // the phone's text at 150% and 200%: each app's name reads whole beside its Connect (it was a letter a line), and
+  // nothing runs off the screen, connected or not
+  const { zoomChecks } = await import('./kit-checks.mjs');
+  await zoomChecks({ browser: ctx.browser(), base, assert, query: '', hashes: ['', '#apps'] });
+  await zoomChecks({ browser: ctx.browser(), base, assert, query: '', hashes: ['#apps'],
+    init: () => { try { localStorage.setItem('switchboard.ledger', JSON.stringify({ url: 'https://script.google.com/macros/s/AKfyTEST/exec', key: 'k'.repeat(40) })); } catch {} } });
   // a toast takes the phone's width, so a sentence stays on one or two lines (left: 50% once squeezed it into half)
   await page.evaluate(() => window.__switchboard.toast('Couldn\'t send it. Check the signal, or call.'));
   await page.waitForTimeout(300);
