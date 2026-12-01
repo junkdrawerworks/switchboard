@@ -95,12 +95,19 @@ export const toastMs = text => Math.max(2600, 1200 + 60 * String(text).length);
 export function toast(text, kind = '', { action = null, onAction = null } = {}) {
   const t = toastRegion();
   toastHeld = false;
-  const back = document.activeElement;   // where the focus goes back to after the action
+  // Where the focus goes back to after the action: the control that had it, or, when a redraw since (the press's own, a
+  // save, a sync, the action's) has replaced that control, the same one as drawn now (mount()'s key), else the screen's
+  // name. Not where nothing had it.
+  const back = document.activeElement, had = !!back && back !== document.body && !t.contains(back), key = had ? keyOf(back) : null;
   t.replaceChildren(h('span', {}, text));
   if (action) t.append(h('button', { type: 'button', class: 'toast-act', onclick: () => {
     toastHide();
-    if (back?.isConnected && back !== document.body) back.focus({ preventScroll: true });
-    onAction?.();
+    try { onAction?.(); } finally {
+      if (had) {
+        const like = back.isConnected ? back : [...document.querySelectorAll(FOCUSABLE)].find(n => !t.contains(n) && keyOf(n) === key);
+        if (!focusOn(like)) focusOn(nameOf(document.getElementById('app')));
+      }
+    }
   } }, action));
   t.className = 'toast show ' + kind;
   toastRun(action ? Math.max(UNDO_MS, toastMs(text)) : toastMs(text));

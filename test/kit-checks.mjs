@@ -361,6 +361,24 @@ async function undoToastChecks({ browser, base, assert }) {
       await show();
       await page.click('#toast .toast-act');
       assert.deepEqual([await page.evaluate(() => window.__acted), await shown(), await act()], [1, 0, null], `${scheme}: Undo didn't run once and go`);
+      // the focus goes back to the control it was on, though a redraw since (the press's own, a save, a sync) replaced it,
+      // and to the screen's name when the action takes that control away (a screen reader's place, not the page's top)
+      const undoFrom = drawn => page.evaluate(async drawn => {
+        const { toast, mount, h } = await import('./js/kit/ui.js');
+        const app = document.getElementById('app') || document.body.appendChild(h('div', { id: 'app' }));
+        const draw = word => mount(app, h('h2', { class: 'tape' }, 'Rice'), word ? h('button', { type: 'button', 'data-key': 'probe' }, word) : null);
+        draw('Running low');
+        app.querySelector('[data-key=probe]').focus();
+        toast('On the list.', '', { action: 'Undo', onAction: () => draw(drawn) });
+        draw('Restocked');
+      }, drawn);
+      const focused = () => page.evaluate(() => { const a = document.activeElement; return a?.dataset.key || (a?.matches('h2.tape') ? 'name' : a?.tagName); });
+      await undoFrom('Running low');
+      await page.click('#toast .toast-act');
+      assert.equal(await focused(), 'probe', `${scheme}: after Undo the focus isn't back on the control it was on`);
+      await undoFrom(null);
+      await page.click('#toast .toast-act');
+      assert.equal(await focused(), 'name', `${scheme}: after an Undo that took the control away, the focus isn't on the screen's name`);
     } finally { await ctx.close(); }
   }
 }
