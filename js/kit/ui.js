@@ -21,15 +21,58 @@ export function h(tag, attrs = {}, ...kids) {
 export function mount(el, ...kids) { el.replaceChildren(...kids.flat(9).filter(k => k != null && k !== false)); return el; }
 
 // The toast: one live region (role=status) that is on the page from the start, so even the first thing said in it is
-// read out by a screen reader. It stays long enough to read: 1.2 s and 60 ms a character, at least 2.6 s.
-let toastTimer;
-const toastRegion = () => $('#toast') || document.body.appendChild(h('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite' }));
+// read out by a screen reader. It stays long enough to read: 1.2 s and 60 ms a character, at least 2.6 s. With an
+// action ('Undo'), a button beside the words, for UNDO_MS at least, and as long as a finger, the pointer or the focus is
+// on it; pressed, the toast goes and onAction runs. A toast that goes takes its button with it.
+let toastTimer, toastLeft = 0, toastHeld = false;
+export const UNDO_MS = 8000;
+const toastHide = () => { const t = $('#toast'); if (!t) return; t.classList.remove('show'); t.querySelector('.toast-act')?.remove(); };
+const toastRun = ms => { clearTimeout(toastTimer); toastLeft = ms; if (!toastHeld) toastTimer = setTimeout(toastHide, ms); };
+const toastRegion = () => {
+  let t = $('#toast');
+  if (t) return t;
+  t = document.body.appendChild(h('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite' }));
+  const hold = () => { if (!t.querySelector('.toast-act')) return; toastHeld = true; clearTimeout(toastTimer); };
+  const go = () => { if (!toastHeld) return; toastHeld = false; if (t.classList.contains('show')) toastRun(Math.max(2600, toastLeft / 2)); };
+  t.addEventListener('pointerenter', hold); t.addEventListener('pointerleave', go);
+  t.addEventListener('focusin', hold); t.addEventListener('focusout', go);
+  return t;
+};
 if (typeof document !== 'undefined') { if (document.body) toastRegion(); else document.addEventListener('DOMContentLoaded', toastRegion); }
 export const toastMs = text => Math.max(2600, 1200 + 60 * String(text).length);
-export function toast(text, kind = '') {
+export function toast(text, kind = '', { action = null, onAction = null } = {}) {
   const t = toastRegion();
-  t.textContent = text; t.className = 'toast show ' + kind;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), toastMs(text));
+  toastHeld = false;
+  const back = document.activeElement;   // where the focus goes back to after the action
+  t.replaceChildren(h('span', {}, text));
+  if (action) t.append(h('button', { type: 'button', class: 'toast-act', onclick: () => {
+    toastHide();
+    if (back?.isConnected && back !== document.body) back.focus({ preventScroll: true });
+    onAction?.();
+  } }, action));
+  t.className = 'toast show ' + kind;
+  toastRun(action ? Math.max(UNDO_MS, toastMs(text)) : toastMs(text));
+}
+
+// After a press that can be taken back (Used it up, Running low, I packed it, Lend, Mark handled, Delete): its toast,
+// with Undo for UNDO_MS. rec is what ledger.undoable() recorded for the press. Undo takes it back through the ledger
+// (ledger.undo: never over a change another device has made since), draws the page again (render) and says how it
+// went. said(failed) may give the app's own words for records it couldn't take back ('' for none: the default's).
+// undone() runs once it's back, for an app that left the page the press was on (back to it).
+export const UNDONE = 'Undone.';
+export const NOT_UNDONE = 'Not undone: it was changed on another phone or laptop since.';
+export const NO_ANSWER = 'Not undone: the ledger didn\'t answer, and Undo checks it first. Change it back by hand.';
+export function undoToast(text, ledger, rec, { render = () => {}, kind = '', said = () => '', undone = null } = {}) {
+  if (!rec?.length) { toast(text, kind); return; }
+  toast(text, kind, { action: 'Undo', onAction: async () => {
+    const out = ledger.undo(rec, f => { render(); const own = said([f]); toast(own || NOT_UNDONE, own ? '' : 'bad'); });
+    render();
+    const failed = await out;
+    if (failed.length < rec.length) undone?.();
+    render();
+    const own = failed.length ? said(failed) : '';
+    toast(own || (!failed.length ? UNDONE : failed.some(f => f.why === 'offline') ? NO_ANSWER : NOT_UNDONE), failed.length && !own ? 'bad' : '');
+  } });
 }
 
 // A bottom sheet with a form. fields: [{ name, label, type, value, options, placeholder, hint, required }].

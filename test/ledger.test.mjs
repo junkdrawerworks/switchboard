@@ -1759,6 +1759,154 @@ test('a body over 64 KiB is never sent with keepalive: the first writes that fit
   } finally { p.restore(); }
 });
 
+// ---- Undo: a press taken back through the ledger, never over a change another device made since
+// A phone with no connection at all: Chrome fails the request before it leaves (navigator.onLine is false).
+const noConnection = on => Object.defineProperty(globalThis, 'navigator', { value: on ? { onLine: false } : { onLine: true }, configurable: true });
+
+test('Undo of a press the sheet has answered puts each record back as it was, a delete and a new record too', async () => {
+  const { g, open, sheet } = await world();
+  ticking(g);
+  const a = open('packrat'), b = open('packrat-b');
+  a.put('packs', { id: '03', label: '5.0 Ah #1' }); a.put('loans', { id: 'l0', pack: '03', who: 'Neighbor', out: '2026-10-01', back: '2026-10-09' });
+  await a.flush();
+  // Lend (a new loan) and It came back (a change), then Delete (a delete): each answered, then undone
+  let rec = a.undoable(() => a.put('loans', { id: 'l1', pack: '03', who: 'Sister', out: '2026-11-27', back: null }));
+  await a.flush();
+  assert.deepEqual(await a.undo(rec), []);
+  assert.equal(a.doc('loans', 'l1'), null, 'the copy here still has the loan');
+  await a.flush();
+  assert.equal(sheet('packrat', 'loans').l1._deleted, true, 'the sheet still has the loan');
+  rec = a.undoable(() => a.put('loans', { ...a.doc('loans', 'l0'), back: '2026-11-27' }));
+  await a.flush();
+  await a.undo(rec); await a.flush();
+  assert.equal(sheet('packrat', 'loans').l0.back, '2026-10-09');
+  rec = a.undoable(() => { a.del('loans', 'l0'); a.put('packs', { id: '03', retired: true, gone: [] }); });
+  await a.flush();
+  assert.deepEqual(await a.undo(rec), []);
+  assert.deepEqual([a.doc('packs', '03').label, a.doc('loans', 'l0').who], ['5.0 Ah #1', 'Neighbor']);
+  await a.flush();
+  assert.equal(a.pending, 0);
+  const s = sheet('packrat', 'loans'), p = sheet('packrat', 'packs');
+  assert.deepEqual([s.l0._deleted, s.l0.back, p['03'].label, p['03'].retired], [undefined, '2026-10-09', '5.0 Ah #1', undefined], 'the delete wasn\'t taken back on the sheet');
+  b.app = 'packrat'; await b.sync(['packs', 'loans']);
+  assert.deepEqual([b.doc('loans', 'l0')?.who, b.doc('loans', 'l1'), b.doc('packs', '03').label], ['Neighbor', null, '5.0 Ah #1'], 'another phone doesn\'t see it undone');
+});
+
+test('Undo never takes back a change another device has made since: the sheet keeps it, and this copy gets it back', async () => {
+  const { g, open, sheet } = await world();
+  ticking(g);
+  const a = open('frostbite'), b = open('frostbite-b'); b.app = 'frostbite';
+  a.put('items', { id: 'c1', name: 'Chicken thighs', qty: 3 }); await a.flush();
+  await b.sync(['items']);
+  const rec = a.undoable(() => a.put('items', { ...a.doc('items', 'c1'), qty: 2 }));   // Took one out
+  await a.flush();
+  b.put('items', { ...b.doc('items', 'c1'), qty: 2, note: 'the big bag' }); await b.flush();   // another phone, meanwhile
+  const late = [];
+  assert.deepEqual(await a.undo(rec, f => late.push(f)), []);
+  assert.equal(a.doc('items', 'c1').qty, 3, 'Undo didn\'t show at once here');
+  await a.flush();
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(late.map(f => [f.coll, f.id, f.why]), [['items', 'c1', 'changed']], 'nobody was told it wasn\'t undone');
+  assert.deepEqual([sheet('frostbite', 'items').c1.qty, sheet('frostbite', 'items').c1.note], [2, 'the big bag'], 'Undo took back the other phone\'s change');
+  assert.equal(a.doc('items', 'c1').note, 'the big bag', 'this copy kept the undone version over the sheet\'s');
+  // a delete: deleted again on the other phone after it was brought back there, and not brought back by Undo
+  const del = a.undoable(() => a.del('items', 'c1')); await a.flush();
+  await b.sync(['items']);
+  b.put('items', { id: 'c1', name: 'Chicken thighs', qty: 1 }); await b.flush(); b.del('items', 'c1'); await b.flush();
+  assert.deepEqual(await a.undo(del, f => late.push(f)), []);
+  await a.flush(); for (let i = 0; i < 5; i++) await tick();
+  assert.equal(sheet('frostbite', 'items').c1._deleted, true, 'Undo brought back what the other phone deleted');
+  assert.equal(a.doc('items', 'c1'), null);
+});
+
+test('Undo of a press that never left the phone sends nothing: the outbox is as it was, and a later change elsewhere stays', async () => {
+  const { g, net, open, sheet } = await world();
+  ticking(g);
+  try {
+    const a = open('larder'), b = open('larder-b'); b.app = 'larder';
+    a.put('items', { id: 'rice', name: 'Rice', state: 'ok' }); await a.flush();
+    noConnection(true); net.up = false;
+    a.put('items', { ...a.doc('items', 'rice'), buy: 'Rice, 5 lb bag' });            // an edit waiting to go
+    await a.flush();
+    // Running low, made with no connection: the item and a new list entry
+    const rec = a.undoable(() => { a.put('queue', { id: 'q1', item: 'rice', text: 'Rice, 5 lb bag', why: 'low', synced: false }); a.put('items', { ...a.doc('items', 'rice'), state: 'low' }); });
+    await a.flush();
+    const sends = net.calls;
+    assert.deepEqual(await a.undo(rec), []);
+    assert.equal(net.calls, sends, 'Undo of writes that never left asked the ledger');
+    assert.deepEqual([a.doc('items', 'rice').state, a.doc('items', 'rice').buy, a.doc('queue', 'q1')], ['ok', 'Rice, 5 lb bag', null]);
+    assert.deepEqual(a.outbox.map(o => [o.coll, o.id, o.doc?.state, o.doc?.buy]), [['items', 'rice', 'ok', 'Rice, 5 lb bag']], 'the edit before the press didn\'t stay waiting');
+    // another phone changes the item meanwhile; this one gets its connection back
+    b.put('items', { id: 'rice', name: 'Rice', state: 'ok', place: 'Pantry' }); await b.flush();
+    noConnection(false); net.up = true;
+    await a.flush();
+    assert.equal(sheet('larder', 'queue').q1, undefined, 'the undone entry reached the sheet');
+    assert.equal(sheet('larder', 'items').rice.state, 'ok');
+  } finally { noConnection(false); }
+});
+
+test('Undo of a write on its way waits for its answer; one whose answer was lost is looked up first', async () => {
+  const { g, net, open, sheet } = await world();
+  ticking(g);
+  const a = open('mothball'), b = open('mothball-b'); b.app = 'mothball';
+  a.put('totes', { id: '02', name: 'Halloween', out: true }); await a.flush();
+  let answer;
+  net.hold = body => { if (body.op !== 'batch' || answer) return null; const text = JSON.stringify(post(g, body)); return new Promise(r => { answer = () => r(text); }); };
+  let rec = a.undoable(() => a.put('totes', { ...a.doc('totes', '02'), out: false, packed: '2026-11-27' }));   // I packed it
+  const going = a.flush(); await tick(); await tick();
+  const undone = a.undo(rec);
+  assert.equal(a.doc('totes', '02').out, false, 'undone before the sheet had answered');
+  answer(); await going;
+  assert.deepEqual(await undone, []);
+  await a.flush();
+  assert.equal(sheet('mothball', 'totes')['02'].out, true);
+  // the answer lost on the way (Google made the write; the page never heard): looked up, and the sheet has it as sent
+  net.hold = null;
+  net.fail = body => body.op === 'batch' && (post(g, body), true);
+  rec = a.undoable(() => a.put('totes', { ...a.doc('totes', '02'), out: false }));
+  await a.flush();
+  net.fail = null;
+  assert.equal(sheet('mothball', 'totes')['02'].out, false);
+  assert.deepEqual(await a.undo(rec), []);
+  await a.flush();
+  assert.equal(sheet('mothball', 'totes')['02'].out, true, 'the lost write wasn\'t taken back');
+  // lost again, and another phone changed it before the look-up: not undone
+  net.fail = body => body.op === 'batch' && (post(g, body), true);
+  rec = a.undoable(() => a.put('totes', { ...a.doc('totes', '02'), place: 'Attic' }));
+  await a.flush();
+  net.fail = null;
+  await b.sync(['totes']); b.put('totes', { ...b.doc('totes', '02'), place: 'Garage' }); await b.flush();
+  assert.deepEqual((await a.undo(rec)).map(f => f.why), ['changed']);
+  assert.equal(sheet('mothball', 'totes')['02'].place, 'Garage');
+  // and with no answer to the look-up either: said, and nothing changes
+  net.fail = body => body.op === 'batch' && (post(g, body), true);
+  rec = a.undoable(() => a.put('totes', { ...a.doc('totes', '02'), place: 'Shed' }));
+  await a.flush();
+  net.up = false;
+  assert.deepEqual((await a.undo(rec)).map(f => f.why), ['offline']);
+  assert.equal(a.doc('totes', '02').place, 'Shed');
+});
+
+test('Undo of a write to another app\'s collection (Frostbite\'s shopping list entry) takes it back only while Home Assistant hasn\'t got it', async () => {
+  const { g, props, open, sheet } = await world();
+  ticking(g);
+  const a = open('frostbite');
+  a.put('items', { id: 'p1', name: 'Pork shoulder', qty: 1 }); await a.flush();
+  const used = () => a.undoable(() => { a.queue({ op: 'put', app: 'larder', coll: 'queue', id: 'fq' + Math.random().toString(36).slice(2, 6), doc: { text: 'Pork shoulder', why: 'out', from: 'frostbite', synced: false, _updated: Date.now() } }); a.del('items', 'p1'); });
+  let rec = used(); await a.flush();
+  assert.deepEqual(await a.undo(rec), []); await a.flush();
+  const id = rec[0].id;
+  assert.deepEqual([sheet('larder', 'queue')[id]._deleted, sheet('frostbite', 'items').p1._deleted], [true, undefined]);
+  // Home Assistant claims the entry before Undo: the item comes back, the entry stays, and the page is told which
+  rec = used(); await a.flush();
+  const e = Object.values(sheet('larder', 'queue')).find(d => d.id === rec[0].id);
+  post(g, { key: props.KEY, op: 'batch', ops: [{ op: 'put', app: 'larder', coll: 'queue', id: e.id, doc: { ...e, synced: true }, ifUpdated: e._updated }] });
+  const late = [];
+  await a.undo(rec, f => late.push(f)); await a.flush(); for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(late.map(f => [f.app, f.coll, f.why]), [['larder', 'queue', 'changed']]);
+  assert.deepEqual([sheet('larder', 'queue')[e.id].synced, sheet('larder', 'queue')[e.id]._deleted, sheet('frostbite', 'items').p1._deleted], [true, undefined, undefined]);
+});
+
 // ---- Switchboard's Needs a look (js/look.js): each app's records read through the ledger with Switchboard's key, and
 // handed to the app's own attention file (here, stand-ins that say what they were given).
 const stand = (colls, say) => ({ COLLS: colls, look: say });

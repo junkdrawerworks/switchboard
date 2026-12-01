@@ -177,6 +177,13 @@ export function importSummary({ added = 0, filled = 0, kept = 0, gone = 0, back 
   return text[0].toUpperCase() + text.slice(1) + '.';
 }
 const STUCK = new Set(['offline', 'badkey', 'broken', 'error']);   // states a new change doesn't paper over
+// Undo's look-up: the row as the sheet has it is what the press left. Deleted by it (holding the record it had, which
+// the sheet keeps on a delete), or as it wrote it. A record's fields only: not its id, time or deleted mark.
+const plain = d => JSON.stringify(Object.fromEntries(Object.entries(d || {}).filter(([k]) => k !== 'id' && !k.startsWith('_'))));
+function holds(row, e) {
+  if (!e.after) return !!row?._deleted && (!e.before || !!e.before._deleted || plain(row) === plain(e.before));
+  return !!row && !row._deleted && plain(row) === plain(e.after);
+}
 const failed = (message, kind) => Object.assign(new Error(message), { kind });
 // Two tabs of one app (the installed app left open, and the tab a sticker tap opened) share its storage: the outbox
 // (<app>.outbox), the mirror (<app>.m.<collection>) and <app>.rev, which changes with every write. A tab whose rev is
@@ -209,6 +216,9 @@ export class Ledger {
     this.lastSync = 0;        // when the last sync ended in this page, and when the last one that came back did
     this.listedAt = 0;
     this.colls = null; this.onChange = null; this.stopped = false; this.unlisten = [];
+    // For Undo (see undo()): the stamps of writes a request from this page has carried, the ones in the request on its
+    // way now, and what the sheet answered for each (its time for the row, or skipped), the last 400
+    this.left = new Set(); this.flying = new Set(); this.landed = new Map(); this.awaited = new Map(); this._rec = null;
   }
   get connected() { return !!(this.demo || (this.cfg.url && this.cfg.key)); }
   // A new address clears what this phone kept from the old ledger (see adopt); returns the changes dropped.
@@ -329,35 +339,114 @@ export class Ledger {
     await Promise.race([this.sync(colls), new Promise(r => later(r, ms))]);
   }
 
-  put(coll, doc) {
+  // ifUpdated (Undo's): the sheet makes the write only on that version of the row (see undo())
+  put(coll, doc, { ifUpdated = null } = {}) {
     const why = refusal(doc);
     if (why) throw Object.assign(new Error(why === 'bad id' ? `bad id ${doc?.id ?? ''}` : 'record too big'), { refused: why });
     const d = { ...clone(doc), _updated: Date.now() };
     delete d._deleted;
+    const before = this.m(coll).docs[d.id] ?? null;
     this.m(coll).docs[d.id] = d; this.touch(coll, d.id); this.save(coll);
-    this.queue({ op: 'put', app: this.app, coll, id: d.id, doc: d });
+    this.queue({ op: 'put', app: this.app, coll, id: d.id, doc: d, ...(ifUpdated != null ? { ifUpdated } : {}) }, before);
     return d;
   }
-  del(coll, id) {
+  del(coll, id, { ifUpdated = null } = {}) {
     if (refusal({ id })) throw Object.assign(new Error('bad id ' + id), { refused: 'bad id' });
-    const mm = this.m(coll);
+    const mm = this.m(coll), before = mm.docs[id] ?? null;
     mm.docs[id] = { id, _deleted: true, _updated: Date.now() }; this.touch(coll, id); this.save(coll);
-    this.queue({ op: 'del', app: this.app, coll, id });
+    this.queue({ op: 'del', app: this.app, coll, id, ...(ifUpdated != null ? { ifUpdated } : {}) }, before);
   }
   // Each write carries its own stamp (q), which the ledger ignores: a send answered late takes out of the outbox only
   // the writes it carried, never a later one that reads the same (a tote deleted, made again and deleted again).
-  queue(op) {
+  // before: the record as this copy had it (put and del give it; a write to another app's collection has none), kept,
+  // with the waiting write this one replaces, while undoable() records.
+  queue(op, before = null) {
     op = { ...op, q: Date.now().toString(36) + Math.random().toString(36).slice(2, 7) };
     this.fresh();                                    // another tab's waiting writes stay in
+    const prev = this.outbox.find(o => o.coll === op.coll && o.id === op.id) || null;
     this.outbox = this.outbox.filter(o => !(o.coll === op.coll && o.id === op.id)); // only the latest write per doc
     this.outbox.push(op);
+    if (this._rec) this._rec.push({ app: op.app, coll: op.coll, id: op.id, q: op.q, prev, before: before && clone(before), after: op.op === 'del' ? null : clone(op.doc) });
+    this._last = op;
     if (!this.demo) { jset(this.app + '.outbox', this.outbox); this.stamp(); }
     if (!STUCK.has(this.state)) this.state = 'pending';
     this.emit();
     clearTimeout(this._t); this._t = later(() => this.flush(), 400);
+    return op;
   }
   get pending() { this.fresh(); return this.outbox.length; }
   waiting(coll) { this.fresh(); return this.outbox.filter(o => o.coll === coll).map(o => o.id); }
+
+  // ---- Undo
+  // undoable(fn) runs a press's writes (fn calls put, del or queue) and returns what Undo needs to take them back: each
+  // write's record as this copy had it, what was written, its stamp, and the waiting write it replaced. into: the
+  // record of the same press so far, for one that writes again after a question.
+  undoable(fn, into = []) {
+    const was = this._rec;
+    this._rec = into;
+    try { fn(); } finally { this._rec = was; }
+    return into;
+  }
+  // Takes back what undoable() recorded, last write first, through the ledger like any edit, and never over a change
+  // another device has made since:
+  //  - a write that hasn't left this phone comes out of the outbox (the waiting one it replaced goes back), and the copy
+  //    is as it was: nothing is sent, so nothing on the sheet is touched;
+  //  - one the sheet has answered goes back naming the version the sheet gave it (ifUpdated), which the sheet makes
+  //    only while the row is still as the press left it; a skip, when it comes, puts the sheet's own back in this copy
+  //    (refetch) and calls late;
+  //  - one on its way waits for its answer first; one sent whose answer this page never had (lost on the way, or sent
+  //    by another tab) is looked up first, and goes back only if the sheet holds what the press wrote, or never got it.
+  // What can go back at once does; the promise says, once each is decided, which couldn't:
+  // [{ app, coll, id, why: 'changed' (by another device since) | 'offline' (the look-up wasn't answered) }].
+  undo(rec, late = () => {}) {
+    return Promise.all([...rec].reverse().map(e => this.undoOne(e, late))).then(r => r.filter(Boolean));
+  }
+  async undoOne(e, late) {
+    const here = () => this.outbox.some(o => o.q === e.q);
+    for (;;) {
+      this.fresh();
+      if (here() && !this.left.has(e.q)) return this.unqueue(e);
+      if (!this.flying.has(e.q)) break;
+      await this._flushing;                          // on its way: its answer first
+    }
+    let at = this.landed.get(e.q);
+    if (at?.skipped) return { app: e.app, coll: e.coll, id: e.id, why: 'changed' };
+    if (!at?.updated) {
+      let row;
+      try { row = (await this.call({ op: 'get', app: e.app, coll: e.coll, id: e.id })).doc; }
+      catch { return { app: e.app, coll: e.coll, id: e.id, why: 'offline' }; }
+      this.fresh();
+      if (!holds(row, e)) return here() ? this.unqueue(e) : { app: e.app, coll: e.coll, id: e.id, why: 'changed' };
+      at = { updated: row._updated };
+    }
+    const q = this.reverse(e, at.updated);
+    this.awaited.set(q, r => { if (r.skipped) late({ app: e.app, coll: e.coll, id: e.id, why: 'changed' }); });
+    return null;
+  }
+  // A write that never reached the sheet: out of the outbox, the waiting one it replaced back in, the copy as it was.
+  unqueue(e) {
+    this.outbox = this.outbox.filter(o => o.q !== e.q);
+    if (e.prev && !this.outbox.some(o => o.coll === e.coll && o.id === e.id)) this.outbox.push(e.prev);
+    this.left.delete(e.q);
+    if (!this.demo) { jset(this.app + '.outbox', this.outbox); this.stamp(); }
+    if (e.app === this.app) {
+      const mm = this.m(e.coll);
+      if (e.before) mm.docs[e.id] = clone(e.before); else delete mm.docs[e.id];
+      this.save(e.coll);
+    }
+    if (this.state === 'pending' && !this.outbox.length) this.state = this.answered ? 'synced' : 'idle';
+    this.emit();
+    return null;
+  }
+  // The press's write taken back on the sheet, made only on the version it left: the record put back as it was, or one
+  // the press made (or brought back) deleted. Returns the new write's stamp.
+  reverse(e, version) {
+    const was = e.before && !e.before._deleted && !e.before._bad ? e.before : null;
+    if (e.app === this.app) { if (was) this.put(e.coll, was, { ifUpdated: version }); else this.del(e.coll, e.id, { ifUpdated: version }); }
+    else this.queue(was ? { op: 'put', app: e.app, coll: e.coll, id: e.id, doc: { ...clone(was), _updated: Date.now() }, ifUpdated: version }
+      : { op: 'del', app: e.app, coll: e.coll, id: e.id, ifUpdated: version });
+    return this._last.q;
+  }
 
   // Sends the outbox, 40 at a time (the next batch goes on its own), each send with keepalive (KEEPALIVE_MAX). Resolves
   // false if the batch didn't go.
@@ -378,23 +467,54 @@ export class Ledger {
     this.fresh();
     let ops = this.outbox.slice(0, 40), keepalive = false;
     if (!this.demo) { const n = this.fits(ops); keepalive = n > 0; if (n) ops = ops.slice(0, n); }
-    let ok = false;
+    let ok = false, skipped = [];
+    // From here these writes may be on the sheet, answered or not (Undo asks before it takes one back), unless the
+    // phone has no connection at all, when the request can't leave it.
+    const out = globalThis.navigator?.onLine !== false;
+    for (const o of ops) { this.flying.add(o.q); if (out) this.left.add(o.q); }
     try {
-      await this.call({ op: 'batch', ops }, { keepalive });
+      const j = await this.call({ op: 'batch', ops }, { keepalive });
       this.fresh();                                  // what went, by content and stamp: a newer write of the same record stays
       const sent = new Set(ops.map(o => JSON.stringify(o)));
       this.outbox = this.outbox.filter(o => !sent.has(JSON.stringify(o)));
       if (!this.demo) { jset(this.app + '.outbox', this.outbox); this.stamp(); }
       this.state = this.demo ? 'demo' : this.outbox.length ? 'pending' : 'saved'; this.lastError = '';
       this.tries = 0; ok = true;
+      ops.forEach((o, i) => this.heard(o, j.results?.[i]));
+      skipped = ops.filter((o, i) => j.results?.[i]?.skipped);
     } catch (e) {
       this.fail(e);
+    } finally {
+      for (const o of ops) this.flying.delete(o.q);
     }
     this.emit();
+    if (skipped.length) this.refetch(skipped);
     if (!ok) { this.retry(); return false; }
     this.calm();
     if (this.outbox.length) { this._flushing = null; this.flush(); }
     return true;
+  }
+  // What the sheet answered for one write of a batch: the row's new time, or skipped (a write naming a version the
+  // row has moved on from). Kept by stamp for Undo, and handed to whatever Undo left waiting on it.
+  heard(o, r) {
+    this.left.delete(o.q);
+    if (!r || typeof r !== 'object') return;
+    this.landed.set(o.q, r.skipped ? { skipped: true } : { updated: Number(r.updated) || null });
+    if (this.landed.size > 400) this.landed.delete(this.landed.keys().next().value);
+    const then = this.awaited.get(o.q);
+    if (then) { this.awaited.delete(o.q); try { then(r); } catch (e) { console.warn(e); } }
+  }
+  // A write the sheet skipped left this copy holding what it would have written: the record as the sheet has it now
+  // takes its place (unless a newer change of it waits here), and the page draws again.
+  async refetch(ops) {
+    for (const o of ops) {
+      let doc;
+      try { doc = (await this.call({ op: 'get', app: o.app, coll: o.coll, id: o.id })).doc; } catch { continue; }
+      if (o.app !== this.app || this.waiting(o.coll).includes(o.id)) continue;
+      const mm = this.m(o.coll);
+      if (doc) mm.docs[o.id] = doc; else delete mm.docs[o.id];
+      this.save(o.coll); this.changed();
+    }
   }
 
   // Brings collections up to date. A record with a write waiting (when the list is asked for, or still when it comes
@@ -532,18 +652,28 @@ export class DemoLedger {
     for (const [name, docs] of Object.entries(seed || {})) for (const d of docs) this.write(name, d);
     this.reports = [];
   }
-  write(name, doc) { (this.store[name] ||= {})[doc.id] = { ...doc, _updated: ++this.t }; }
+  write(name, doc) { (this.store[name] ||= {})[doc.id] = { ...doc, _updated: ++this.t }; return this.t; }
+  // As Code.gs answers: each write says the row's new time, a delete keeps the record, and a put or a del naming a
+  // version (ifUpdated) is made only on that version (the same write again counts as made), otherwise skipped.
   handle(b) {
     const name = `${b.app}.${b.coll}`;
     const docs = () => Object.values(this.store[name] || {});
+    const cur = this.store[name]?.[b.id];
+    const skip = () => {
+      if (b.ifUpdated == null || (cur && cur._updated === Number(b.ifUpdated))) return null;
+      const { id, _updated, _deleted, ...was } = cur || {}, { id: i, _updated: u, _deleted: d, ...now } = b.doc || {};
+      const made = b.op === 'put' ? !!cur && !cur._deleted && JSON.stringify(was) === JSON.stringify(now) : !!cur?._deleted;
+      return made ? { ok: true, id: b.id, updated: cur._updated } : { ok: true, id: b.id, skipped: true };
+    };
     switch (b.op) {
       case 'ping': return { ok: true, version: 'demo', time: this.t };
       case 'list': return { ok: true, time: this.t, docs: docs().filter(d => d._updated > (b.since || 0)) };
+      case 'get': return { ok: true, doc: cur ? { ...cur } : null };
       case 'pub': return { ok: true, docs: docs().filter(d => !d._deleted) };
       case 'report': this.reports.push(b.doc); return { ok: true };
-      case 'put': this.write(name, { ...b.doc, id: b.id }); return { ok: true };
-      case 'del': this.write(name, { id: b.id, _deleted: true }); return { ok: true };
-      case 'batch': for (const o of b.ops) this.handle(o); return { ok: true, n: b.ops.length };
+      case 'put': { const { _deleted, ...doc } = b.doc || {}; return skip() || { ok: true, id: b.id, updated: this.write(name, { ...doc, id: b.id }) }; }
+      case 'del': return skip() || { ok: true, id: b.id, updated: this.write(name, { ...(cur || {}), id: b.id, _deleted: true }) };
+      case 'batch': return { ok: true, n: b.ops.length, results: b.ops.map(o => this.handle(o)) };
       default: return { ok: false, error: 'unknown op ' + b.op };
     }
   }

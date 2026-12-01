@@ -159,7 +159,52 @@ async function sheetBarChecks(page, assert) {
   }
 }
 
+// A toast with Undo: the button is a 44 px target inside the toast, in light and dark; the toast stays 8 s (a plain one
+// 2.6 s), and as long as the focus is on its button; it goes with its button (nothing left in the tab order), and a press
+// runs the action once and puts the focus back where it was.
+async function undoToastChecks({ browser, base, assert }) {
+  for (const scheme of ['light', 'dark']) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, serviceWorkers: 'block' });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(base);
+      await page.waitForFunction(() => document.readyState === 'complete');
+      await page.clock.install();
+      const show = () => page.evaluate(async () => {
+        const { toast } = await import('./js/kit/ui.js');
+        window.__acted ??= 0;
+        toast('Gone.', '', { action: 'Undo', onAction: () => { window.__acted++; } });
+      });
+      const shown = () => page.locator('#toast.show').count();
+      const act = () => page.evaluate(() => { const b = document.querySelector('#toast .toast-act'); return b && getComputedStyle(b).visibility !== 'hidden' ? b.textContent : null; });
+      await show();
+      const box = await page.locator('#toast .toast-act').boundingBox(), toastBox = await page.locator('#toast').boundingBox();
+      assert.ok(box.height >= 44, `${scheme}: Undo in the toast is ${Math.round(box.height)} px tall`);
+      assert.ok(box.x >= toastBox.x && box.x + box.width <= toastBox.x + toastBox.width + 0.5 && box.x + box.width <= 390, `${scheme}: Undo sits outside the toast`);
+      const ink = await page.evaluate(() => { const b = getComputedStyle(document.querySelector('#toast .toast-act')), t = getComputedStyle(document.querySelector('#toast')); return [b.color, t.backgroundColor]; });
+      assert.ok(contrast(...ink) >= 4.5, `${scheme}: Undo's words are ${contrast(...ink).toFixed(2)}:1 on the toast`);
+      await page.clock.runFor(7500);
+      assert.deepEqual([await shown(), await act()], [1, 'Undo'], `${scheme}: a toast with Undo went before 8 s`);
+      await page.clock.runFor(1000);
+      assert.deepEqual([await shown(), await act()], [0, null], `${scheme}: a toast with Undo stayed past 8 s, or left its button behind`);
+      // held while the focus is on Undo; let go, it goes a little later
+      await show();
+      await page.evaluate(() => { window.__was = document.activeElement; document.querySelector('#toast .toast-act').focus(); });
+      await page.clock.runFor(30000);
+      assert.equal(await shown(), 1, `${scheme}: the toast went while the focus was on Undo`);
+      await page.evaluate(() => document.querySelector('#toast .toast-act').blur());
+      await page.clock.runFor(4100);
+      assert.equal(await shown(), 0, `${scheme}: the toast stayed after the focus left Undo`);
+      // pressed: once, and the toast goes
+      await show();
+      await page.click('#toast .toast-act');
+      assert.deepEqual([await page.evaluate(() => window.__acted), await shown(), await act()], [1, 0, null], `${scheme}: Undo didn't run once and go`);
+    } finally { await ctx.close(); }
+  }
+}
+
 export async function kitChecks({ browser, base, assert }) {
+  await undoToastChecks({ browser, base, assert });
   for (const dark of [false, true]) {
     const scheme = dark ? 'dark' : 'light';
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, serviceWorkers: 'block' });

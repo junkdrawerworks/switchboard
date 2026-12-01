@@ -163,6 +163,12 @@ ul.plain li { overflow-wrap: anywhere; }
 .toast.show { transform: translateY(0); }
 .toast:empty { padding: 0; } /* the live region waits on the page from the start, out of sight */
 .toast.bad { background: var(--bad); color: var(--panel); } /* 6.5:1 light, 6.6:1 dark (white on the dark red was 2.4:1) */
+/* Undo beside the words: a 44 px target in the toast's own colours, the words wrapping beside or above it */
+.toast:has(.toast-act) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 14px; padding: 6px 8px 6px 16px; }
+.toast:has(.toast-act) > span { flex: 1 1 auto; min-width: 0; padding: 4px 0; }
+.toast-act { flex: none; min-height: 44px; padding: 8px 16px; border: 2px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font-weight: 700; }
+.toast-act:focus-visible { outline-color: currentColor; }
+.toast:not(.show) .toast-act { visibility: hidden; } /* gone with the toast: not a target, nor in the tab order */
 
 /* NFC panel (write a sticker) */
 .nfc { border: 2px dashed var(--line); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; }
