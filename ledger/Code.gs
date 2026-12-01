@@ -83,7 +83,7 @@ function handle(q) {
       case 'list': return tab(checkName(name), false) ? { ok: true, time: Date.now(), docs: list(name, Number(q.since) || 0, q.match || null) } : { ok: true, time: Date.now(), docs: [], none: true };
       case 'get': { const d = getDoc(checkName(name), String(q.id)); return { ok: true, doc: d }; }
       case 'put': return locked(function () { return write({ op: 'put', app: q.app, coll: q.coll, id: q.id, doc: q.doc, ifUpdated: q.ifUpdated }); });
-      case 'del': return locked(function () { return write({ op: 'del', app: q.app, coll: q.coll, id: q.id }); });
+      case 'del': return locked(function () { return write({ op: 'del', app: q.app, coll: q.coll, id: q.id, ifUpdated: q.ifUpdated }); });
       case 'add': return locked(function () { return write({ op: 'add', app: q.app, coll: q.coll, doc: q.doc }); });
       case 'batch':
         if (!Array.isArray(q.ops) || q.ops.length > 100) return { ok: false, error: 'batch needs 1-100 ops' };
@@ -238,11 +238,13 @@ function mend(s) {
 }
 
 // One write: put (replace the record), del (mark it deleted, keeping the record, so FALSE typed into its deleted cell
-// brings it back) or add (a new record, id made up if missing). A put with ifUpdated is made only on the version of
-// the record it names (its updated time) and only if it isn't deleted; otherwise it changes nothing and answers
-// skipped: Home Assistant's "added to the list" mark, so it never brings back an entry Larder took back after Home
-// Assistant read it. The same put made again (its answer lost on the way) counts as made and changes nothing. ids, from
-// a batch: each tab's id column as read once for the whole batch, kept up to date here.
+// brings it back) or add (a new record, id made up if missing). A put or a del with ifUpdated is made only on the
+// version of the record it names (its updated time); otherwise it changes nothing and answers skipped. Home
+// Assistant's "added to the list" mark names the version it read, so it never brings back an entry Larder took back
+// after Home Assistant read it (taking it back gave the row a new time). An app's Undo names the version its own press
+// left, deleted or not, so it never takes back a change another device has made since. The same write made again
+// (its answer lost on the way: a put whose record is there as sent, a del whose row is deleted) counts as made and
+// changes nothing. ids, from a batch: each tab's id column as read once for the whole batch, kept up to date here.
 function write(o, ids) {
   const name = checkName(String(o.app) + '.' + String(o.coll));
   let id = o.id != null ? String(o.id) : (o.doc && o.doc.id ? String(o.doc.id) : '');
@@ -270,13 +272,12 @@ function write(o, ids) {
     if (at.length && String(Number(id)) !== id && cells.indexOf(String(Number(id))) < 0) old = String(Number(id));
   }
   // the record as the sheet has it now: the row changed last
-  const named = o.op === 'put' && o.ifUpdated != null;
+  const named = (o.op === 'put' || o.op === 'del') && o.ifUpdated != null;
   const cur = at.length && (o.op === 'del' || named) ? newest(at.map(function (i) { return s.getRange(i + 2, 1, 1, 4).getValues()[0]; }))[0] : null;
-  if (named) {
+  if (named && (!cur || (Number(cur[1]) || 0) !== Number(o.ifUpdated))) {
     const live = !!cur && cur[2] !== true && cur[2] !== 'TRUE';
-    if (!live || (Number(cur[1]) || 0) !== Number(o.ifUpdated)) {
-      return live && String(cur[3]) === json ? { ok: true, id: id, updated: Number(cur[1]) || 0 } : { ok: true, id: id, skipped: true };
-    }
+    const made = o.op === 'put' ? live && String(cur[3]) === json : !!cur && !live;
+    return made ? { ok: true, id: id, updated: Number(cur[1]) || 0 } : { ok: true, id: id, skipped: true };
   }
   if (o.op === 'del') json = cur && cur[3] !== '' ? String(cur[3]) : '';
   const row = [id, now, o.op === 'del', json];

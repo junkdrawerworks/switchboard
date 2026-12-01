@@ -1294,6 +1294,42 @@ test('a put naming the version it is for (ifUpdated) is made only on that versio
   assert.deepEqual([one.ok, one.skipped], [true, true]);
 });
 
+test('a delete, or a put on a deleted row, naming the version it is for is made only on that version: an app\'s Undo', () => {
+  const { g, props, sheets } = fakeGoogle();
+  g.setup();
+  ticking(g);
+  const key = props.KEY, row = id => sheets['packrat.loans'].data.find(r => r[0] === id);
+  const one = o => post(g, { key, op: 'batch', ops: [{ app: 'packrat', coll: 'loans', ...o }] }).results[0];
+  // Lend, then Undo: the loan goes only while it is as the press left it
+  const lent = one({ op: 'put', id: 'l1', doc: { pack: '03', who: 'Neighbor', out: '2026-11-27', back: null } });
+  assert.equal(one({ op: 'del', id: 'l1', ifUpdated: lent.updated - 1 }).skipped, true, 'a delete naming another version was made');
+  assert.equal(row('l1')[2], false);
+  const gone = one({ op: 'del', id: 'l1', ifUpdated: lent.updated });
+  assert.equal(gone.skipped, undefined); assert.equal(row('l1')[2], true);
+  assert.equal(JSON.parse(row('l1')[3]).who, 'Neighbor', 'the delete threw the loan away');
+  // the same delete sent again, its answer lost: counts as made, and changes nothing
+  const stamp = row('l1')[1];
+  assert.deepEqual([one({ op: 'del', id: 'l1', ifUpdated: lent.updated }).skipped, row('l1')[1]], [undefined, stamp]);
+  // Delete, then Undo: the record comes back only on the version the delete left
+  const back = one({ op: 'put', id: 'l1', doc: { pack: '03', who: 'Neighbor', out: '2026-11-27', back: null }, ifUpdated: gone.updated });
+  assert.equal(back.skipped, undefined); assert.equal(row('l1')[2], false);
+  // another device changed it in between (here: marked it back, then deleted it again): nothing is undone
+  const theirs = one({ op: 'put', id: 'l1', doc: { pack: '03', who: 'Neighbor', out: '2026-11-27', back: '2026-11-28' } });
+  assert.equal(one({ op: 'del', id: 'l1', ifUpdated: back.updated }).skipped, true, 'Undo of the put took back the other device\'s change');
+  assert.equal(JSON.parse(row('l1')[3]).back, '2026-11-28');
+  const again = one({ op: 'del', id: 'l1' });
+  assert.equal(one({ op: 'put', id: 'l1', doc: { pack: '03', who: 'Neighbor', back: null }, ifUpdated: theirs.updated }).skipped, true, 'a put brought back what another device deleted since');
+  assert.equal(row('l1')[2], true);
+  assert.equal(one({ op: 'put', id: 'l1', doc: { pack: '03', who: 'Neighbor', back: '2026-11-28', out: '2026-11-27' }, ifUpdated: again.updated }).skipped, undefined);
+  // a row that isn't there: skipped either way, and no row is made
+  assert.equal(one({ op: 'del', id: 'never', ifUpdated: 5 }).skipped, true);
+  assert.equal(one({ op: 'put', id: 'never', doc: { who: 'x' }, ifUpdated: 5 }).skipped, true);
+  assert.equal(row('never'), undefined);
+  // as one op on its own, too
+  assert.equal(post(g, { key, op: 'del', app: 'packrat', coll: 'loans', id: 'l1', ifUpdated: 1 }).skipped, true);
+  assert.equal(row('l1')[2], false);
+});
+
 test('a write sent again after its answer was lost is not applied twice (Home Assistant\'s mark stays)', () => {
   const { g, props, sheets } = fakeGoogle();
   g.setup();
