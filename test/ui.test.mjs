@@ -214,6 +214,31 @@ test('a sheet is named by its title, which takes the focus on a touch screen so 
   }
 });
 
+test('a field\'s hint is its description, not its name; a sheet with no fields opens on its title; a confirm says its sentence', async () => {
+  const { sheet, confirmSheet, h } = await import('../js/kit/ui.js');
+  let p = fakePage();
+  sheet({ title: 'Tell the owner', fields: [{ name: 'contact', label: 'Phone or email', hint: 'So we can get back to you.' }, { name: 'note', label: 'Note' }] });
+  const input = p.field('contact'), label = p.dialog().find(n => n.tagName === 'LABEL' && n.getAttribute('for') === input.id);
+  assert.equal(label.textContent, 'Phone or email', 'the field\'s name is more than its label');
+  assert.ok(!label.contains(input), 'the field sits inside its label, which then names it with its hint');
+  const hint = p.dialog().find(n => n.id === input.getAttribute('aria-describedby'));
+  assert.equal(hint?.textContent, 'So we can get back to you.');
+  assert.equal(p.field('note').getAttribute('aria-describedby'), null);
+  p.button('Cancel').dispatchEvent(new Event('click'));
+  // no fields: the title has the focus, with a mouse too (Enter would press Edit, or Delete)
+  for (const coarse of [false, true]) {
+    p = fakePage({ coarse });
+    sheet({ title: 'Chicken thighs', body: h('p', {}, '3 in Chest freezer.'), ok: 'Took one out', other: 'Edit' });
+    assert.equal(document.activeElement?.tagName, 'H2', `${coarse ? 'touch' : 'mouse'}: a sheet with no fields gave the focus to ${document.activeElement?.textContent}`);
+    p.button('Cancel').dispatchEvent(new Event('click'));
+  }
+  p = fakePage();
+  confirmSheet('Delete Rice?', 'Its sticker will open "not found".', 'Delete', { danger: true });
+  const d = p.dialog(), text = d.find(n => n.id && n.id === d.getAttribute('aria-describedby'));
+  assert.equal(text?.textContent, 'Its sticker will open "not found".', 'a confirm isn\'t described by what it asks');
+  p.button('Cancel').dispatchEvent(new Event('click'));
+});
+
 test('a button held while the app asks the ledger says so, keeps its width, and comes back as it was', async () => {
   fakePage();
   const { held, h } = await import('../js/kit/ui.js');

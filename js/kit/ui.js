@@ -137,7 +137,10 @@ export function undoToast(text, ledger, rec, { render = () => {}, kind = '', sai
 // A check that fails (throws) says CHECK_FAILED and keeps the sheet open the same way, rather than doing nothing.
 // On a touch screen the title takes the focus when it opens, so the on-screen keyboard waits for a tap on a field
 // instead of covering half the sheet at once; autofocus: true (where typing is the whole job) gives the first field
-// the focus anyway. With a mouse and keyboard the first field has it. The title names the sheet for a screen reader.
+// the focus anyway. With a mouse and keyboard the first field has it; a sheet with no fields (a question, Frostbite's
+// Took one out) opens on its title too, so Enter doesn't press its first button (Edit, or Delete). The title names the
+// sheet for a screen reader, and a field's hint is its description (said after its name), not part of its name.
+// describe: the body is what the sheet asks (a confirm's sentence), said after the title.
 // draft: a name for a long edit sheet ('page:water-heater', 'jar:new'). What's typed in it is kept for this tab as it's
 // typed (sessionStorage, which a reload keeps: Android reloads a tab left in the background for a call or another
 // app), only the fields typed into, and the sheet opened again under that name fills those back in and says "Restored
@@ -151,7 +154,7 @@ export const RESTORED = 'Restored what you were typing.';
 export const CHECK_FAILED = 'Not saved: something went wrong. Try again.';
 // okDanger: the submit button is the red one (a confirm that deletes, locks or clears for good). cancel: null for a
 // question with two answers and no Cancel (other and ok are the answers; Escape still closes it, as null).
-export function sheet({ title, fields = [], body = null, ok = 'Save', danger = null, other = null, check = null, autofocus = false, okDanger = false, cancel = 'Cancel', draft = null }) {
+export function sheet({ title, fields = [], body = null, ok = 'Save', danger = null, other = null, check = null, autofocus = false, okDanger = false, cancel = 'Cancel', draft = null, describe = false }) {
   return new Promise(resolve => {
     const head = h('h2', { id: `sheet-${++sheets}-title` }, title);
     const dlg = h('dialog', { class: 'sheet', 'aria-labelledby': head.id });
@@ -173,9 +176,12 @@ export function sheet({ title, fields = [], body = null, ok = 'Save', danger = n
       else if (f.type === 'textarea') { input = h('textarea', { id, name: f.name, rows: f.rows || 3, placeholder: f.placeholder || '' }); input.value = f.value ?? ''; }
       else { input = h('input', { id, name: f.name, type: f.type || 'text', placeholder: f.placeholder || '', inputmode: f.inputmode, step: f.step, min: f.min, list: f.list, autocomplete: 'off', required: f.required }); input.value = f.value ?? ''; }
       inputs[f.name] = input;
-      form.append(h('label', { class: 'field', for: id }, h('span', {}, f.label), input, f.hint ? h('small', {}, f.hint) : null));
+      const hint = f.hint ? h('small', { id: id + '-hint' }, f.hint) : null;
+      if (hint) input.setAttribute('aria-describedby', hint.id);
+      form.append(h('div', { class: 'field' }, h('label', { for: id }, f.label), input, hint));
     }
     if (body) form.append(body);
+    if (body && describe) { body.id ||= `sheet-${sheets}-text`; dlg.setAttribute('aria-describedby', body.id); }
     if (draft) {
       // what the record holds, then what was typed for it in this tab before (a field it no longer has, or a choice no
       // longer offered, is left as the record has it)
@@ -246,7 +252,7 @@ export function sheet({ title, fields = [], body = null, ok = 'Save', danger = n
     dlg.addEventListener('cancel', () => { done(); resolve(null); });
     dlg.addEventListener('close', () => { removeEventListener('resize', keep); setTimeout(() => dlg.remove(), 50); });
     const first = Object.values(inputs)[0];
-    if (matchMedia('(pointer: coarse)').matches && !(autofocus && first)) { head.setAttribute('tabindex', '-1'); head.setAttribute('autofocus', ''); }
+    if (!first || (matchMedia('(pointer: coarse)').matches && !autofocus)) { head.setAttribute('tabindex', '-1'); head.setAttribute('autofocus', ''); }
     else first?.setAttribute('autofocus', '');
     dlg.append(head, form);
     document.body.append(dlg);
@@ -288,7 +294,7 @@ export async function bringBack(items, saved, [one, many] = ['record', 'records'
 // A yes or no. { danger: true } for one that can't be undone (Delete, Lock it, Clear it): its button is red, not the
 // app's colour in Save's place.
 export function confirmSheet(title, text, ok = 'OK', { danger = false } = {}) {
-  return sheet({ title, body: h('p', {}, text), ok, okDanger: danger }).then(v => !!v && !v.__danger);
+  return sheet({ title, body: h('p', {}, text), ok, okDanger: danger, describe: true }).then(v => !!v && !v.__danger);
 }
 
 // ---- dates (YYYY-MM-DD strings, local time)

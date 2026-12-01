@@ -119,6 +119,32 @@ export async function focusChecks({ browser, base, assert, path = '', row, name,
   } finally { await ctx.close(); }
 }
 
+// Chromium's own accessibility tree for the page (what a screen reader is given): [{ role, name, description }] for
+// every node that isn't ignored, from the DevTools protocol.
+export async function axNodes(page) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+    return nodes.filter(n => !n.ignored).map(n => ({ role: n.role?.value, name: n.name?.value || '', description: n.description?.value || '' }));
+  } finally { await cdp.detach(); }
+}
+// A sheet, by the tree: on the sample at path, open (clicks) opens it; each of fields ([name, description]) is a field
+// so named, and described by its hint ('' for none), never named with it.
+export async function sheetNames({ browser, base, assert, path = '', open, fields }) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(base + '?demo' + path);
+    for (const s of open) await page.click(s);
+    await page.waitForSelector('dialog[open]');
+    const tree = await axNodes(page), boxes = tree.filter(n => /^(textbox|combobox|spinbutton|searchbox|ListBox|date|DateTime|InputTime|checkbox)$/i.test(n.role));
+    for (const [name, description] of fields) {
+      const got = boxes.find(n => n.name === name) || boxes.find(n => n.name.startsWith(name));
+      assert.deepEqual(got && [got.name, got.description], [name, description], `${path}: the field "${name}" reads as ${JSON.stringify(got)}`);
+    }
+  } finally { await ctx.close(); }
+}
+
 // What a screen reader is handed: the text added inside live regions (aria-live, role status or alert), as the ARIA
 // rules have it, logged by a MutationObserver (a model, not a real screen reader). On the sample at path: #app isn't
 // live; press (given the page) hands over only short lines from the toast, the hidden #said, a sheet's line or the
