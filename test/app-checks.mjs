@@ -194,7 +194,11 @@ async function checkATag({ page, base, assert }) {
   await check('https://tag.junkdrawer.works/t/04');
   assert.equal(await text('#check-out .tape-cap'), 't / Mothball');
   assert.equal(await page.locator('#check-out a.btn').getAttribute('href'), 'https://mothball.junkdrawer.works/#04');
+  // the answer is said: the line under the button is cleared, and what's drawn under it isn't a live region
+  await page.waitForFunction(() => document.querySelector('#said')?.textContent === 'Mothball sticker 04. Goes to https://mothball.junkdrawer.works/#04.');
+  assert.equal(await page.locator('#said').getAttribute('aria-live'), 'polite');
   assert.match(await check(''), /That sticker is blank\./);
+  await page.waitForFunction(() => document.querySelector('#said')?.textContent === 'That sticker is blank.');
   assert.match(await check('https://example.com/menu'), /Not a Switchboard tag\. It holds:\s*https:\/\/example\.com\/menu/);
   // Stop
   await page.click('#check-btn');

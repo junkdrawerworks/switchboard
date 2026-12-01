@@ -119,6 +119,49 @@ export async function focusChecks({ browser, base, assert, path = '', row, name,
   } finally { await ctx.close(); }
 }
 
+// What a screen reader is handed: the text added inside live regions (aria-live, role status or alert), as the ARIA
+// rules have it, logged by a MutationObserver (a model, not a real screen reader). On the sample at path: #app isn't
+// live; press (given the page) hands over only short lines from the toast, the hidden #said, a sheet's line or the
+// sticker panel's, never the screen; and typing a search letter by letter (search: its selector, words: what's typed)
+// is said once, after typing stops, as what it found. init: a script for the page first (a pretend NFC reader).
+export async function liveChecks({ browser, base, assert, path = '', press = null, search = null, words = 'chicken', init = null }) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  try {
+    if (init) await ctx.addInitScript(init);
+    await ctx.addInitScript(() => {
+      window.__said = [];
+      const live = n => { for (let e = n?.nodeType === 1 ? n : n?.parentElement; e; e = e.parentElement) {
+        const l = e.getAttribute('aria-live'), r = e.getAttribute('role');
+        if (l === 'off') return null; if (l || r === 'status' || r === 'alert' || r === 'log') return e; } return null; };
+      new MutationObserver(ms => { for (const m of ms) {
+        const nodes = m.type === 'characterData' ? [m.target] : [...m.addedNodes];
+        for (const n of nodes) { const at = live(n), text = (n.textContent || '').trim(); if (at && text) window.__said.push({ where: at.id || at.className || at.tagName, text }); }
+      } }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    const page = await ctx.newPage();
+    await page.goto(base + '?demo' + path);
+    await page.waitForTimeout(800);
+    assert.equal(await page.evaluate(() => document.querySelector('#app')?.closest('[aria-live]:not([aria-live=off]), [role=status], [role=alert]') || null), null, '#app is a live region: every redraw is read out whole');
+    const said = () => page.evaluate(() => window.__said.splice(0));
+    await said();
+    if (press) {
+      await press(page);
+      await page.waitForTimeout(800);
+      const got = await said(), total = got.reduce((t, s) => t + s.text.length, 0);
+      assert.ok(got.length && total <= 200 && got.every(s => /^(toast|said)$|sheet-msg|msg/.test(s.where)), `a press handed a screen reader ${total} characters: ${JSON.stringify(got).slice(0, 300)}`);
+    }
+    if (search) {
+      await page.locator(search).focus();
+      await page.keyboard.type(words, { delay: 90 });
+      await page.waitForTimeout(1600);
+      const all = await said(), got = all.filter(s => s.where === 'said');
+      assert.equal(got.length, 1, `typing "${words}" was said ${got.length} times: ${JSON.stringify(got)}`);
+      assert.match(got[0].text, /^(\d+ found|No ".*)$/, `the search said "${got[0].text}"`);
+      assert.deepEqual(all.filter(s => s.where !== 'said'), [], 'typing in the search handed over the list as it changed');
+    }
+  } finally { await ctx.close(); }
+}
+
 // A long edit sheet keeps what was typed through a reload of the tab (Android reloads a tab left in the background for
 // a call or another app): opened again, it's back with "Restored what you were typing." and Discard, which puts back
 // what the record holds; after Cancel or Save a reload brings nothing back. On the sample: path is the page, open the

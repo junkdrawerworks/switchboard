@@ -1,4 +1,4 @@
-import { $, h, mount, toast, buzz, confirmSheet, qrSvg, loadQr, stampText } from './kit/ui.js';
+import { $, h, mount, toast, buzz, confirmSheet, qrSvg, loadQr, stampText, announce, sayFound } from './kit/ui.js';
 import { APPS, parseTag, resolve, tagUrl } from './kit/tags.js';
 import { Ledger, connectLink, watchConnectLinks, readConnectLink } from './kit/ledger.js';
 import { readOnce, explainNfc, nfcSupported, cancelNfc } from './kit/nfc.js';
@@ -89,6 +89,10 @@ checkBtn.addEventListener('click', async () => {
         ok && sent[`${t.letter}/${t.id}`] ? h('p', { class: 'muted' }, 'Sent here by OVERRIDES in 404.html.') : null,
         to ? h('div', { class: 'btns' }, h('a', { class: 'btn', href: to }, 'Open')) : null);
     }
+    // the answer, said: the line under the button cleared, and what's drawn under it isn't a live region
+    announce(!url ? 'That sticker is blank.' : !t ? 'Not a Switchboard tag.' : [`${APPS[t.letter]?.name || 'No app'} sticker ${t.id}.`,
+      out.querySelector('.named')?.textContent, ...[...out.querySelectorAll('.msg.bad')].map(p => p.textContent),
+      out.querySelector('p code') ? `Goes to ${out.querySelector('p code').textContent}.` : !ok ? '' : 'No app owns this letter.'].filter(Boolean).join(' '));
   } catch (e) {
     if (reading !== me) return;
     idle();
@@ -219,7 +223,8 @@ function renderFind() {
     h('span', { class: 'main' }, h('span', { class: 't' }, x.name), h('span', { class: 's' }, [APPS[x.l].name, x.where].filter(Boolean).join(' \u00b7 ')))))) : h('li', { class: 'empty' }, `No "${q}" in any app.${not}`),
     hits.length > SHOW ? h('li', { class: 'empty' }, `and ${hits.length - SHOW} more: add a word to narrow it`) : null);
 }
-$('#find-q').addEventListener('input', e => { query = e.target.value; renderFind(); });
+// what it found is said once typing stops (the list under the box isn't read out at every letter)
+$('#find-q').addEventListener('input', e => { query = e.target.value; renderFind(); const q = query.trim(); if (q) sayFound(look.find(q).length, `No "${q}" in any app.`); else announce(''); });
 // Check a tag, once connected: what the sticker is for, as the app it opens has it ('Cumin, ground · Spice drawer'), or
 // that the app has no record for it yet. Where it goes decides (OVERRIDES included); not an app's page, or an app that
 // hasn't answered here: nothing.

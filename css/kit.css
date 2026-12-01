@@ -38,6 +38,8 @@ h2 { font-size: 26px; margin: 26px 0 10px; text-transform: uppercase; }
 h3 { font-size: 20px; margin: 20px 0 8px; text-transform: uppercase; }
 code, .mono { font-family: var(--mono); font-size: .86em; overflow-wrap: anywhere; } /* a long address breaks inside its card */
 small, .muted { color: var(--ink2); }
+/* read by a screen reader, not seen: a live region's words, a link's "(opens in a new tab)" */
+.vh { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 
 /* top bar */
 .top { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 16px; }

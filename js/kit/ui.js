@@ -63,7 +63,34 @@ const toastRegion = () => {
   t.addEventListener('focusin', hold); t.addEventListener('focusout', go);
   return t;
 };
-if (typeof document !== 'undefined') { if (document.body) toastRegion(); else document.addEventListener('DOMContentLoaded', toastRegion); }
+// What a screen reader should hear that isn't a toast, a sheet's line or the sticker panel's: a search's count once
+// typing stops, the ledger going offline and back. One hidden live region, on the page from the start. (#app itself
+// isn't live: every redraw would hand a screen reader the whole screen again, and every letter typed in a search.)
+let saidTimer;
+const saidRegion = () => $('#said') || document.body.appendChild(h('div', { id: 'said', class: 'vh', role: 'status', 'aria-live': 'polite' }));
+export function announce(text, wait = 0) {
+  clearTimeout(saidTimer);
+  saidTimer = setTimeout(() => {
+    const r = saidRegion();
+    r.textContent = '';                                // the same words again are said again
+    saidTimer = setTimeout(() => { r.textContent = text; }, 60);
+  }, wait);
+}
+// A search's answer, said once typing has stopped for a moment: how many it found, or the line the page shows for none.
+export const SAY_AFTER = 700;
+export const sayFound = (n, none) => announce(n ? `${n} found` : none, SAY_AFTER);
+// The ledger's status line said aloud only when it goes wrong (offline, the key turned down, the deployment not
+// answering, a refusal), and when it's saved again after that: not "Saving 1…", "Saved" at every press.
+const BAD = new Set(['offline', 'badkey', 'broken', 'error']), GOOD = new Set(['saved', 'synced', 'idle']);
+export function sayLedger(ledger) {
+  let bad = false;
+  ledger.on(l => {
+    if (BAD.has(l.state)) { if (!bad) announce(l.statusText()); bad = true; }
+    else if (bad && GOOD.has(l.state)) { announce(l.statusText()); bad = false; }
+  });
+}
+const regions = () => { toastRegion(); saidRegion(); };
+if (typeof document !== 'undefined') { if (document.body) regions(); else document.addEventListener('DOMContentLoaded', regions); }
 export const toastMs = text => Math.max(2600, 1200 + 60 * String(text).length);
 export function toast(text, kind = '', { action = null, onAction = null } = {}) {
   const t = toastRegion();

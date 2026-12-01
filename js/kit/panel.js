@@ -34,7 +34,8 @@ export function nfcPanel(url, { label = 'Write sticker', lock = false, onWritten
   const st = panels.get(url) || { said: ['', ''], busy: '', spare: false };
   panels.set(url, st);
   const msg = st.msg = h('p', { class: 'msg', 'aria-live': 'polite' });
-  const say = (t, k = '') => { st.said = [t, k]; st.msg.textContent = t; st.msg.className = 'msg ' + k; };
+  // a failure is said at once, over whatever a screen reader is reading (the rest wait their turn)
+  const say = (t, k = '') => { st.said = [t, k]; st.msg.setAttribute('aria-live', k === 'bad' ? 'assertive' : 'polite'); st.msg.textContent = t; st.msg.className = 'msg ' + k; };
   const btns = st.btns = h('div', { class: 'btns' });
   const labels = () => st.btns.querySelectorAll('button').forEach(b => { b.textContent = st.busy === b.dataset.what ? 'Stop' : b.dataset.label; });
   // One press: what fn answers ('written', 'same', 'kept', 'locked'), or null when it failed or was stopped (said here).
