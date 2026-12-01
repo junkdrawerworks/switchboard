@@ -597,7 +597,7 @@ export async function appChecks({ page, ctx, base, assert, problems }) {
   await nameChecks({ browser: ctx.browser(), base, assert, query: '', hashes: ['#apps', 'privacy.html'],
     init: () => { try { localStorage.setItem('switchboard.ledger', JSON.stringify({ url: 'https://script.google.com/macros/s/AKfyTEST/exec', key: 'k'.repeat(40) })); } catch {} },
     want: ['Placard', 'Mothball', 'Larder', 'Frostbite', 'Packrat'].map(a => ['link', `Connect ${a} (opens in a new tab)`]) });
-  await zoomChecks({ browser: ctx.browser(), base, assert, query: '', hashes: ['', '#apps'] });
+  await zoomChecks({ browser: ctx.browser(), base, assert, query: '', hashes: ['', '#apps', 'privacy.html'] });
   await zoomChecks({ browser: ctx.browser(), base, assert, query: '', hashes: ['#apps'],
     init: () => { try { localStorage.setItem('switchboard.ledger', JSON.stringify({ url: 'https://script.google.com/macros/s/AKfyTEST/exec', key: 'k'.repeat(40) })); } catch {} } });
   // a toast takes the phone's width, so a sentence stays on one or two lines (left: 50% once squeezed it into half)

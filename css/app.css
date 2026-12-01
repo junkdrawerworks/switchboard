@@ -29,3 +29,4 @@
 #check-out .named { margin: 10px 0 6px; overflow-wrap: anywhere; }
 /* The privacy page: one screen of plain words. */
 .privacy .crumb { margin-top: 0; } .privacy .lead { font-size: 19px; } .privacy h2 { margin-top: 22px; }
+.privacy p { overflow-wrap: anywhere; } .privacy .jd-foot a { display: inline-block; } /* the phone's text made larger: a long address breaks, and the footer's two links wrap apart, so nothing runs off the screen */

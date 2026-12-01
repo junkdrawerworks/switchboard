@@ -122,7 +122,8 @@ export async function focusChecks({ browser, base, assert, path = '', row, name,
 // The phone's text made larger: Chrome zooms the page, so 150% lays a 390 px phone out 260 px wide and 200% at 195 px.
 // On each of the sample's screens (hashes), at both: nothing runs past the screen's edge (a table scrolls inside its
 // box), and no row's name is squeezed under 60 px (a letter a line). sheet: { hash, open: [clicks] }, a sheet whose
-// buttons and fields stay inside it. init: a script for the page first; query: '' for a page with no sample.
+// buttons and fields stay inside it. init: a script for the page first; query: '' for a page with no sample (or a page
+// of its own: query '', hashes ['privacy.html']).
 export async function zoomChecks({ browser, base, assert, hashes, sheet = null, init = null, query = '?demo' }) {
   for (const width of [260, 195]) {
     const ctx = await browser.newContext({ viewport: { width, height: Math.round(width * 2.16) }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
@@ -141,7 +142,7 @@ export async function zoomChecks({ browser, base, assert, hashes, sheet = null, 
       for (const hash of hashes) {
         await page.goto('about:blank');
         await page.goto(base + query + hash);
-        await page.waitForFunction(() => document.querySelector('#app a[href], #app button, main button'));
+        await page.waitForFunction(() => document.querySelector('#app a[href], #app button, main button, main a[href]'));
         await page.evaluate(() => document.fonts.ready);
         const got = await over('body');
         assert.deepEqual([got.scroll <= width, got.wide, got.thin], [true, [], []], `${query}${hash} at ${width} px (text at ${Math.round(39000 / width)}%): ${JSON.stringify(got)}`);
