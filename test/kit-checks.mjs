@@ -89,6 +89,36 @@ export async function targetsAudit({ browser, base, assert, hashes, skip = '' })
   } finally { await ctx.close(); }
 }
 
+// A screen reader's place, on the sample: the row at path (a link to an item) opened from the keyboard lands on the
+// item's name, a level-2 heading (name: what it says); Back lands on the row it was opened from, not the top of the
+// page. Then press (a function given the page, the item's screen open) changes something by the keyboard, and the
+// focus is where kept says (a selector), never the page itself. init: a script for the page first (a pretend NFC reader).
+export async function focusChecks({ browser, base, assert, path = '', row, name, press = null, kept = null, init = null }) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  try {
+    if (init) await ctx.addInitScript(init);
+    const page = await ctx.newPage();
+    const on = () => page.evaluate(() => { const a = document.activeElement; return a === document.body || !a ? 'the page' : a.matches('h2.tape') ? 'name: ' + a.textContent : a.getAttribute('href') || a.dataset.key || a.textContent.trim(); });
+    await page.goto(base + '?demo' + path);
+    await page.locator(row).first().waitFor();
+    const href = await page.locator(row).first().getAttribute('href'), home = await page.evaluate(() => location.hash);
+    await page.locator(row).first().focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { level: 2, name, exact: true }).waitFor();
+    assert.equal(await on(), 'name: ' + name, `opened from the keyboard, the focus isn't on the item's name`);
+    await page.goBack();
+    await page.waitForFunction(h => location.hash === h, home);
+    assert.equal(await on(), href, 'Back from an item, the focus isn\'t on the row it was opened from');
+    if (press) {
+      await page.goForward();
+      await page.getByRole('heading', { level: 2, name, exact: true }).waitFor();
+      await press(page);
+      await page.waitForTimeout(300);
+      assert.ok(await page.evaluate(k => document.activeElement?.matches(k), kept), `after the press the focus is on ${await on()}, not ${kept}`);
+    }
+  } finally { await ctx.close(); }
+}
+
 // A long edit sheet keeps what was typed through a reload of the tab (Android reloads a tab left in the background for
 // a call or another app): opened again, it's back with "Restored what you were typing." and Discard, which puts back
 // what the record holds; after Cancel or Save a reload brings nothing back. On the sample: path is the page, open the

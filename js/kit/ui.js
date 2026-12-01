@@ -18,7 +18,32 @@ export function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
-export function mount(el, ...kids) { el.replaceChildren(...kids.flat(9).filter(k => k != null && k !== false)); return el; }
+// Every redraw (a save, a tick, a sync) replaces the screen, and with it the control that had the keyboard's or a
+// screen reader's focus, which then fell to the page: the next Tab started at the top, and a screen reader lost its
+// place. mount() puts the focus back on the same control in the new screen (by data-key, else its id, else its kind
+// and words; the same one of several alike), or, when it has gone (Running low pressed: Restocked is there instead),
+// on the screen's name, its heading.
+const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]';
+const keyOf = n => n.dataset?.key ? 'k:' + n.dataset.key : n.id ? '#' + n.id : [n.tagName, n.type || '', n.getAttribute('aria-label') || n.textContent.trim().slice(0, 80)].join('|');
+// The screen's name: the item's tape (an h2), or the screen's first heading.
+export const nameOf = el => el?.querySelector('h2.tape') || el?.querySelector('h1, h2') || null;
+// Focus without scrolling; a heading takes it with tabindex -1. False if it couldn't (gone, hidden or disabled).
+export function focusOn(n) {
+  if (!n) return false;
+  if (!n.matches(FOCUSABLE)) n.setAttribute('tabindex', '-1');
+  n.focus({ preventScroll: true });
+  return document.activeElement === n;
+}
+export function mount(el, ...kids) {
+  const a = document.activeElement, had = !!a && a !== document.body && el.contains(a);
+  const key = had ? keyOf(a) : null, alike = had ? [...el.querySelectorAll(FOCUSABLE)].filter(n => keyOf(n) === key) : [];
+  el.replaceChildren(...kids.flat(9).filter(k => k != null && k !== false));
+  if (had && !el.contains(a)) {
+    const now = [...el.querySelectorAll(FOCUSABLE)].filter(n => keyOf(n) === key);
+    if (!focusOn(now[Math.max(0, alike.indexOf(a))] || now[0])) focusOn(nameOf(el));
+  }
+  return el;
+}
 
 // The toast: one live region (role=status) that is on the page from the start, so even the first thing said in it is
 // read out by a screen reader. It stays long enough to read: 1.2 s and 60 ms a character, at least 2.6 s. With an
@@ -301,6 +326,8 @@ export const go = h => { if (location.hash !== h) location.hash = h; else window
 // often (Back from a tote 40 rows down landed at the top), so it's off, and each address's place is kept here as the
 // page scrolls: only while that address is the one drawn, so the old page's place isn't overwritten as the new one
 // comes in.
+// The keyboard's and a screen reader's place moves with it (not on the first load): to the new screen's name, or, back
+// on a list, to the row of the screen just left.
 const LISTS = new Set(['home', 'builds', 'owner', 'reports']);
 export function onRoute(render) {
   try { history.scrollRestoration = 'manual'; } catch {}
@@ -309,8 +336,11 @@ export function onRoute(render) {
   addEventListener('scroll', () => { if (location.hash === drawn) places[drawn] = scrollY; }, { passive: true });
   addEventListener('hashchange', () => {
     render();
+    const left = drawn, list = LISTS.has(route().view), app = document.getElementById('app');
     drawn = location.hash;
-    scrollTo(0, LISTS.has(route().view) ? places[drawn] || 0 : 0);
+    scrollTo(0, list ? places[drawn] || 0 : 0);
+    const row = list && left && [...(app?.querySelectorAll('a[href]') || [])].find(a => a.getAttribute('href') === left);
+    if (!(row && focusOn(row))) focusOn(nameOf(app));
   });
 }
 

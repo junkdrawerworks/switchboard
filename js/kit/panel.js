@@ -70,7 +70,7 @@ export function nfcPanel(url, { label = 'Write sticker', lock = false, onWritten
     await writeUrl(url, { overwrite: true });   // the sticker just read: Chrome still has it
     return 'written';
   };
-  btns.append(h('button', { type: 'button', class: 'btn', 'data-what': 'write', 'data-label': label, onclick: async () => {
+  btns.append(h('button', { type: 'button', class: 'btn', 'data-what': 'write', 'data-key': 'nfc-write', 'data-label': label, onclick: async () => {
     const r = await run('write', write);
     if (r === 'written') {
       buzz(80); say(lock && !sample ? 'Written. Tap it with the phone to check, then lock it.' : 'Written. Tap it with the phone to check it opens this page.', 'ok');
@@ -90,7 +90,7 @@ export function nfcPanel(url, { label = 'Write sticker', lock = false, onWritten
   // on the wrong system would open the wrong page for good.
   const refuse = got => got.url && sameLink(got.url, url) ? '' : got.url ? `This sticker opens ${opens(got.url, nameOf)}, not ${name}. Nothing was locked.`
     : got.blank ? 'This sticker is blank. Write it first, then lock it.' : `This sticker doesn't hold the link for ${name}. Nothing was locked.`;
-  if (lock) btns.append(h('button', { type: 'button', class: 'btn ghost', 'data-what': 'lock', 'data-label': 'Lock sticker', disabled: sample, onclick: async () => {
+  if (lock) btns.append(h('button', { type: 'button', class: 'btn ghost', 'data-what': 'lock', 'data-key': 'nfc-lock', 'data-label': 'Lock sticker', disabled: sample, onclick: async () => {
     if (sample) return;
     if (!st.busy && !await confirmSheet('Lock this sticker?', `Locking is permanent: nobody can rewrite it, you included. Do it only after a tap opens the right page. ${move}`, 'Lock it', { danger: true })) return;
     if (await run('lock', () => lockTag({ check: refuse }).then(() => 'locked')) !== 'locked') return;
@@ -109,7 +109,7 @@ export function nfcPanel(url, { label = 'Write sticker', lock = false, onWritten
     : tagged ? `Written ${dayText(tagged)}${lock ? ', not locked yet' : ''}.` : lock ? 'Not written yet.' : '';
   const another = h('div', {}, h('p', { class: 'msg' }, 'Use a new blank sticker. The old one, wherever it is, keeps opening this page.'), btns);
   const hidden = locked && !st.spare && !st.busy;
-  const more = hidden ? h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { st.spare = true; more.replaceWith(another); say(''); } }, 'Replace or make a spare')) : null;
+  const more = hidden ? h('div', { class: 'btns' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { st.spare = true; more.replaceWith(another); say(''); another.querySelector('button')?.focus(); } }, 'Replace or make a spare')) : null;
   return h('div', { class: 'nfc' },
     h('span', { class: 'tape-cap' }, 'Sticker'),
     h('code', { class: 'url' }, url),

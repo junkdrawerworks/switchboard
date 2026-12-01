@@ -73,6 +73,8 @@ small, .muted { color: var(--ink2); }
   clip-path: polygon(0 0, 100% 0, 98% 50%, 100% 100%, 0 100%, 2% 50%);
   font: 700 clamp(30px, 9vw, 48px)/1.02 var(--display); text-transform: uppercase; letter-spacing: .02em; overflow-wrap: anywhere;
 }
+h2.tape { margin: 0; } /* the item's name is the screen's heading: it looks as the tape always did */
+h2[tabindex="-1"]:focus, h1[tabindex="-1"]:focus { outline: none; } /* where a redraw or a new screen puts the focus, not a control */
 
 /* panels and rows */
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 0 0 12px; }
