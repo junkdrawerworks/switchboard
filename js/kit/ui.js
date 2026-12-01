@@ -377,8 +377,14 @@ export function onRoute(render) {
   });
 }
 
+// The way back to a list ('‹ All totes'): the arrow is for the eye, so a screen reader says only where it goes.
+export const crumb = (href, text) => h('p', { class: 'crumb' }, h('a', { href }, h('span', { 'aria-hidden': 'true' }, '‹ '), text));
+
 // The way out of an app's sample (?demo), beside "Sample data: nothing is kept" or in Placard's sample note.
 export const sampleLink = () => h('a', { class: 'sample-out', href: './' }, 'Leave the sample');
+
+// A link to another site, in a new tab: a screen reader hears that it opens one.
+export const newTab = () => h('span', { class: 'vh' }, ' (opens in a new tab)');
 
 export const buzz = p => { try { navigator.vibrate?.(p); } catch {} };
 
@@ -397,13 +403,15 @@ export function loadQr() {
   });
 }
 
-// QR code as an SVG string (after loadQr()).
-export function qrSvg(text, { size = 120, margin = 2 } = {}) {
+// QR code as an SVG string (after loadQr()). A screen reader hears what it opens ('QR code for
+// tag.junkdrawer.works/h/water-heater'); label: null where the code's box names it already.
+export function qrSvg(text, { size = 120, margin = 2, label = `QR code for ${String(text).replace(/^https?:\/\//, '')}` } = {}) {
   const q = window.qrcode(0, 'M'); q.addData(text); q.make();
   const n = q.getModuleCount(), w = n + margin * 2;
   let d = '';
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + margin} ${r + margin}h1v1h-1z`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${w}" width="${size}" height="${size}" shape-rendering="crispEdges"><rect width="${w}" height="${w}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  const named = label ? `role="img" aria-label="${String(label).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)}"` : 'aria-hidden="true"';
+  return `<svg xmlns="http://www.w3.org/2000/svg" ${named} viewBox="0 0 ${w} ${w}" width="${size}" height="${size}" shape-rendering="crispEdges"><rect width="${w}" height="${w}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
 }
 
 // Text with one entry per line, with any typed numbering or bullets taken off: "1. ", "2) ", "- ", "* ", "• ". Only

@@ -1,4 +1,4 @@
-import { $, h, mount, toast, buzz, confirmSheet, qrSvg, loadQr, stampText, announce, sayFound } from './kit/ui.js';
+import { $, h, mount, toast, buzz, confirmSheet, qrSvg, loadQr, stampText, announce, sayFound, newTab } from './kit/ui.js';
 import { APPS, parseTag, resolve, tagUrl } from './kit/tags.js';
 import { Ledger, connectLink, watchConnectLinks, readConnectLink } from './kit/ledger.js';
 import { readOnce, explainNfc, nfcSupported, cancelNfc } from './kit/nfc.js';
@@ -256,7 +256,7 @@ async function renderAnother() {
   try { await loadQr(); } catch { mount(box, h('p', { class: 'msg bad' }, 'The code didn\'t load. Reload the page to try again.')); return; }
   if (!showing || !ledger.connected) return;
   box.dataset.url = link;
-  box.innerHTML = qrSvg(link, { size: 260, margin: 4 });
+  box.innerHTML = qrSvg(link, { size: 260, margin: 4, label: null });   // the box names it, and the key isn't read out
 }
 $('#another-btn').addEventListener('click', () => { showing = !showing; renderAnother(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && showing) { showing = false; renderAnother(); } });
@@ -274,7 +274,7 @@ function renderApps() {
     return h('li', {}, h('div', { class: 'row' },
       h('span', { class: 'chip acc' }, l),
       h('span', { class: 'main' }, h('span', { class: 't' }, a.name), h('span', { class: 's' }, blurb[l])),
-      link ? h('a', { class: 'btn', href: link, target: '_blank', rel: 'noopener' }, 'Connect') : h('span', { class: 'meta' }, stale ? 'fix the key first' : 'ledger first')));
+      link ? h('a', { class: 'btn', href: link, target: '_blank', rel: 'noopener' }, 'Connect', h('span', { class: 'vh' }, ` ${a.name}`), newTab()) : h('span', { class: 'meta' }, stale ? 'fix the key first' : 'ledger first')));
   }));
 }
 

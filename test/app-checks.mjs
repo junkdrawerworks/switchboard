@@ -312,7 +312,7 @@ async function anotherDevice({ page, base, assert }) {
   assert.match(link, /^https:\/\/tag\.junkdrawer\.works\/#connect=[A-Za-z0-9_-]+$/);
   assert.deepEqual(JSON.parse(Buffer.from(link.split('=')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()), { u: U, k: K });
   // the code is that link: the same one the kit's QR maker draws for it
-  assert.ok(await page.locator('#another-qr').evaluate(async (el, u) => { const d = document.createElement('div'); d.innerHTML = (await import('./js/kit/ui.js')).qrSvg(u, { size: 260, margin: 4 }); return d.innerHTML === el.innerHTML; }, link),
+  assert.ok(await page.locator('#another-qr').evaluate(async (el, u) => { const d = document.createElement('div'); d.innerHTML = (await import('./js/kit/ui.js')).qrSvg(u, { size: 260, margin: 4, label: null }); return d.innerHTML === el.innerHTML; }, link),
     'the code drawn isn\'t the QR code of the link');
   assert.deepEqual([await page.locator('#another-btn').textContent(), await page.locator('#another-btn').getAttribute('aria-expanded')], ['Hide the code', 'true']);
   assert.match(await page.locator('#another-code .msg.wait').textContent(), /^This code carries the ledger key/);
@@ -592,7 +592,11 @@ export async function appChecks({ page, ctx, base, assert, problems }) {
   await writeOver({ page, assert });
   // the phone's text at 150% and 200%: each app's name reads whole beside its Connect (it was a letter a line), and
   // nothing runs off the screen, connected or not
-  const { zoomChecks } = await import('./kit-checks.mjs');
+  const { zoomChecks, nameChecks } = await import('./kit-checks.mjs');
+  // each Connect is named for its app, and says it opens a new tab (five links all named Connect)
+  await nameChecks({ browser: ctx.browser(), base, assert, query: '', hashes: ['#apps', 'privacy.html'],
+    init: () => { try { localStorage.setItem('switchboard.ledger', JSON.stringify({ url: 'https://script.google.com/macros/s/AKfyTEST/exec', key: 'k'.repeat(40) })); } catch {} },
+    want: ['Placard', 'Mothball', 'Larder', 'Frostbite', 'Packrat'].map(a => ['link', `Connect ${a} (opens in a new tab)`]) });
   await zoomChecks({ browser: ctx.browser(), base, assert, query: '', hashes: ['', '#apps'] });
   await zoomChecks({ browser: ctx.browser(), base, assert, query: '', hashes: ['#apps'],
     init: () => { try { localStorage.setItem('switchboard.ledger', JSON.stringify({ url: 'https://script.google.com/macros/s/AKfyTEST/exec', key: 'k'.repeat(40) })); } catch {} } });

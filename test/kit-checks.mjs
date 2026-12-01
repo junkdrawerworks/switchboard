@@ -167,6 +167,30 @@ export async function axNodes(page) {
     return nodes.filter(n => !n.ignored).map(n => ({ role: n.role?.value, name: n.name?.value || '', description: n.description?.value || '' }));
   } finally { await cdp.detach(); }
 }
+// What a screen reader names things, on each screen (hashes): no link or button says an arrow drawn for the eye (‹ ›
+// ▾ ▴), every picture (a QR code, a photo) has a name, and links and buttons alike are told apart where want says
+// ([role, name]: each must be there). init and query as zoomChecks.
+export async function nameChecks({ browser, base, assert, hashes, want = [], init = null, query = '?demo' }) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  try {
+    if (init) await ctx.addInitScript(init);
+    const page = await ctx.newPage(), seen = [];
+    for (const hash of hashes) {
+      await page.goto('about:blank');
+      await page.goto(base + query + hash);
+      await page.waitForFunction(() => document.querySelector('#app a[href], #app button, main button, main a[href]'));
+      await page.waitForTimeout(500);
+      const tree = await axNodes(page);
+      seen.push(...tree);
+      const arrows = tree.filter(n => /^(link|button|DisclosureTriangle)$/.test(n.role) && /[‹›▾▴]/.test(n.name)).map(n => `${n.role} "${n.name}"`);
+      assert.deepEqual(arrows, [], `${query}${hash}: names read out with an arrow in them`);
+      const pics = tree.filter(n => /^(img|image)$/.test(n.role) && !n.name.trim()).length;
+      assert.equal(pics, 0, `${query}${hash}: ${pics} picture(s) with no name`);
+    }
+    for (const [role, name] of want) assert.ok(seen.some(n => n.role === role && n.name === name), `no ${role} named "${name}"`);
+  } finally { await ctx.close(); }
+}
+
 // A sheet, by the tree: on the sample at path, open (clicks) opens it; each of fields ([name, description]) is a field
 // so named, and described by its hint ('' for none), never named with it.
 export async function sheetNames({ browser, base, assert, path = '', open, fields }) {

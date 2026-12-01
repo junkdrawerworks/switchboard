@@ -63,6 +63,7 @@ small, .muted { color: var(--ink2); }
    keep the line, the words and the page where they were) */
 .crumb { margin: 0 0 8px; font-size: 15px; }
 .crumb a { display: inline-flex; align-items: center; min-height: 44px; margin: -11px 0; padding-right: 16px; color: var(--ink2); text-decoration: none; }
+.crumb a > [aria-hidden] { white-space: pre; } /* the arrow (hidden from a screen reader) keeps its space as a flex item of its own */
 /* under Leave the sample: the two targets don't overlap */
 .sample-out ~ #app > .crumb:first-child, .sample-out ~ #app > :first-child > .crumb:first-child { margin-top: 8px; }
 
