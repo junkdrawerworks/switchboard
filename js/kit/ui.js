@@ -287,7 +287,8 @@ export function saveFile(name, data) {
 }
 // A saved copy being imported has records that were deleted here since it was saved (saved: when, an ISO time), and
 // lines, ticks and fields taken out of records here since: which to bring back, each ticked to start with. items:
-// [{ key, label }] for a record; a piece of one has group (the record's name, a heading over its pieces), and may have
+// [{ key, label }] for a record (listed under Deleted when pieces are asked about too); a piece of one has group (the
+// record's name, a heading over its pieces), and may have
 // note (a word under it: where a line is now) and checked: false (to start unticked). Resolves to the keys ticked, or []
 // for Leave deleted / Leave them out (or the sheet closed).
 export async function bringBack(items, saved, [one, many] = ['record', 'records']) {
@@ -296,11 +297,12 @@ export async function bringBack(items, saved, [one, many] = ['record', 'records'
   const pick = (it, i) => h('label', { class: 'pick' }, boxes[i], h('span', {}, it.label, it.note ? h('small', { class: 'pick-note' }, it.note) : null));
   const groups = [...new Set(items.filter(it => it.group).map(it => it.group))];
   if (groups.length) {
-    // records deleted first, then each record's pieces under its name (a screen reader hears the name on the way in)
+    // records deleted first, under Deleted (a whole tote or page, not a line of one), then each record's pieces under
+    // its name (a screen reader hears the heading on the way in)
     const whole = items.map((it, i) => [it, i]).filter(([it]) => !it.group);
     const v = await sheet({ title: `Bring back ${items.length} ${items.length === 1 ? 'thing' : 'things'}?`, ok: 'Bring back', cancel: 'Leave them out',
       body: h('div', {}, h('p', {}, `These were ${whole.length ? 'deleted or ' : ''}taken out here since this copy was saved${stamp}. Untick any you took out on purpose.`),
-        whole.length ? h('ul', { class: 'picks' }, whole.map(([it, i]) => h('li', {}, pick(it, i)))) : null,
+        whole.length ? h('fieldset', { class: 'picks group' }, h('legend', {}, 'Deleted'), whole.map(([it, i]) => pick(it, i))) : null,
         groups.map(g => h('fieldset', { class: 'picks group' }, h('legend', {}, g),
           items.map((it, i) => [it, i]).filter(([it]) => it.group === g).map(([it, i]) => pick(it, i))))) });
     return v ? items.filter((it, i) => boxes[i].checked).map(it => it.key) : [];
