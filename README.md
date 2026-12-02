@@ -35,6 +35,7 @@ GitHub Pages serves it from `main`, `/ (root)`, at its own address (`CNAME`).
 
 - `index.html`, `css/app.css`, `js/app.js`: the Switchboard page; `js/overrides.js` reads `404.html`'s two scripts as the page runs them, so Check a tag shows where a tap really goes; `js/look.js` reads each app's records (lists only) and hands them to the app's own `js/attention.js` for Needs a look, Find anything and Check a tag's names.
 - `404.html`: the resolver.
+- `dispatch/look_slip.py`: Needs a look's Packs, Larder and Totes lines for a Raspberry Pi's morning slip (Python, standard library only): the same rules as those apps' `js/attention.js`, written again for the Pi, reading the ledger with `list` and the key. `python3 dispatch/look_slip.py URL KEY` prints them.
 - `ledger/Code.gs`: the ledger web app.
 - `js/kit/`, `css/kit.css`: the kit every tag app shares: ledger client, Web NFC, small UI helpers, and the QR code maker Another device uses.
 - `fonts/`: Barlow, Barlow Condensed and JetBrains Mono (SIL Open Font License), served from here so nothing loads from elsewhere.
