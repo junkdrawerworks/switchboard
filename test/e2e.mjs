@@ -22,8 +22,10 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 // release (see the end); with `release` 'files', a next release that changes the css and js but not index.html.
 let net = 'up', release = false;
 const held = [];
+let lastAsked = 0;
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
+  lastAsked = Date.now();
   if (net === 'down') { req.socket.destroy(); return; }
   if (net === 'stalled' || (net === 'files stalled' && !/(\/|\.html)$/.test(path)) || (net === 'scripts stalled' && path.endsWith('.js'))) {
     held.push([req, res]);
@@ -46,14 +48,26 @@ async function serve(req, res) {
   res.end(body);
 }
 const base = `http://localhost:${server.address().port}/`;
-// The connection comes back: the held requests are answered (as things are now, before `release` next changes).
-const unstall = () => { net = 'up'; return Promise.all(held.splice(0).map(([req, res]) => serve(req, res))); };
+// The connection comes back: the held requests are answered (as things are now, before `release` next changes), and
+// so are the ones the browser had queued behind them, before the next check starts. (The browser opens at most six
+// connections to a server like this one: a page that asks for more files than that at once, and is held, leaves the
+// rest waiting for a connection, and they'd reach the server during the next check, which would hold them and take the
+// connections that check's page needs.) At most 10 s, so a page that asks more often than every half second can't hold
+// the run up for good.
+const unstall = async () => {
+  net = 'up';
+  await Promise.all(held.splice(0).map(([req, res]) => serve(req, res)));
+  for (const end = Date.now() + 10000; Date.now() - lastAsked < 500 && Date.now() < end;) await new Promise(r => setTimeout(r, 100));
+};
 // Waits for ok() to come true, for up to ms, or fails saying what didn't happen.
 const until = async (ok, ms, what) => {
   for (const end = Date.now() + ms; !(await ok());) { assert.ok(Date.now() < end, what); await new Promise(r => setTimeout(r, 100)); }
 };
 
-const browser = await pw.chromium.launch({ executablePath: process.env.CHROME || undefined });
+// Only this test's server: no proxy, and every other host fails to resolve (page.route answers still work).
+const noProxy = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(https?|all)_proxy$/i.test(k)));
+const browser = await pw.chromium.launch({ executablePath: process.env.CHROME || undefined, env: noProxy,
+  args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
 const page = await ctx.newPage();
 const problems = [];
@@ -68,6 +82,9 @@ await page.evaluate(() => document.fonts.ready);
 // The app's own checks (test/app-checks.mjs) use it the way a person would.
 const { appChecks } = await import('./app-checks.mjs');
 await appChecks({ page, ctx, base, assert, problems });
+// The kit's own (test/kit-checks.mjs, from the build folder): the focus ring and the toast, light and dark.
+const { kitChecks } = await import('./kit-checks.mjs');
+await kitChecks({ browser, base, assert });
 await page.goto(base);
 
 // Fits a phone: nothing scrolls sideways.

@@ -8,7 +8,7 @@
 :root {
   --bg: #F1EFE8; --panel: #FFFFFF; --ink: #1D1E1B; --ink2: #5C5F57; --ink3: #696C64; --line: #D8D6CC; --soft: #E7E4DA;
   --accent: #1D1E1B; --accent-ink: #F6F4EC; --tape: #F3C22F; --tape-ink: #1D1E1B; --tape-edge: #C99A12;
-  --ok: #2D794D; --ok-soft: #DDEFE3; --warn: #8A5A00; --warn-soft: #F7EAC8; --bad: #B3261E; --bad-soft: #F7DEDB;
+  --ok: #2C754B; --ok-soft: #DDEFE3; --warn: #8A5A00; --warn-soft: #F7EAC8; --bad: #B3261E; --bad-soft: #F7DEDB;
   --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
@@ -32,26 +32,40 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
-:focus-visible { outline: 3px solid var(--tape-edge); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; } /* the app's own colour: 3.9:1 or more on the page and on a card, light and dark */
 h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.05; letter-spacing: .01em; }
 h2 { font-size: 26px; margin: 26px 0 10px; text-transform: uppercase; }
 h3 { font-size: 20px; margin: 20px 0 8px; text-transform: uppercase; }
-code, .mono { font-family: var(--mono); font-size: .86em; }
+code, .mono { font-family: var(--mono); font-size: .86em; overflow-wrap: anywhere; } /* a long address breaks inside its card */
 small, .muted { color: var(--ink2); }
+/* read by a screen reader, not seen: a live region's words, a link's "(opens in a new tab)" */
+.vh { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 
 /* top bar */
-.top { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
-.top .brand { flex: 1; min-width: 0; text-decoration: none; }
-.top h1 { font-size: 38px; margin: 0; text-transform: uppercase; }
+.top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+.top .brand { flex: 1 1 auto; min-width: 0; text-decoration: none; } /* with larger text, Placard's Edit goes under the name */
+.top h1 { font-size: clamp(28px, 10vw, 38px); margin: 0; text-transform: uppercase; overflow-wrap: anywhere; } /* the app's name fits a page made narrow by larger text */
 .top .sub { margin: 2px 0 0; color: var(--ink2); font-size: 15px; }
 .top .icon-btn { flex: none; }
 .icon-btn { border: 2px solid var(--line); background: var(--panel); border-radius: 10px; width: 44px; height: 44px; display: grid; place-items: center; font-size: 20px; line-height: 1; }
 .sync { font: 500 12px/1 var(--mono); color: var(--ink3); letter-spacing: .02em; margin: -8px 0 14px; display: flex; gap: 6px; align-items: center; }
 .sync::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink3); }
-.sync.synced::before, .sync.idle::before { background: var(--ok); }
+.sync.synced::before, .sync.saved::before, .sync.idle::before { background: var(--ok); }
 .sync.pending::before { background: var(--warn); }
-.sync.offline::before, .sync.unset::before { background: var(--bad); }
-.sync.demo::before { background: var(--tape-edge); }
+.sync.offline::before, .sync.unset::before, .sync.badkey::before, .sync.broken::before, .sync.error::before { background: var(--bad); }
+.sync.demo::before { background: var(--accent); } /* the app's own colour: --tape-edge all but vanished in dark mode */
+.sync:empty { display: none; } /* not filled yet (an app's Connect first screen): no lone dot */
+/* the sample's way out, under its status line: 44 px tall for a thumb, the words where they were */
+.sync + .sample-out { display: inline-block; padding: 11px 0; margin: -17px 0 3px; font-size: 15px; color: var(--ink2); }
+.sync:has(+ .sample-out) { margin-bottom: 6px; } /* room under the status line for Leave the sample */
+
+/* the way back (‹ All totes): a 44 px target for a thumb, reaching 11 px above and below its line (the negative margins
+   keep the line, the words and the page where they were) */
+.crumb { margin: 0 0 8px; font-size: 15px; }
+.crumb a { display: inline-flex; align-items: center; min-height: 44px; margin: -11px 0; padding-right: 16px; color: var(--ink2); text-decoration: none; }
+.crumb a > [aria-hidden] { white-space: pre; } /* the arrow (hidden from a screen reader) keeps its space as a flex item of its own */
+/* under Leave the sample: the two targets don't overlap */
+.sample-out ~ #app > .crumb:first-child, .sample-out ~ #app > :first-child > .crumb:first-child { margin-top: 8px; }
 
 /* label-maker tape: the item's name */
 .tape-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 0 14px; }
@@ -62,6 +76,8 @@ small, .muted { color: var(--ink2); }
   clip-path: polygon(0 0, 100% 0, 98% 50%, 100% 100%, 0 100%, 2% 50%);
   font: 700 clamp(30px, 9vw, 48px)/1.02 var(--display); text-transform: uppercase; letter-spacing: .02em; overflow-wrap: anywhere;
 }
+h2.tape { margin: 0; } /* the item's name is the screen's heading: it looks as the tape always did */
+h2[tabindex="-1"]:focus, h1[tabindex="-1"]:focus { outline: none; } /* where a redraw or a new screen puts the focus, not a control */
 
 /* panels and rows */
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 0 0 12px; }
@@ -72,10 +88,14 @@ small, .muted { color: var(--ink2); }
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; min-height: 56px;
 }
 button.row:active, a.row:active { transform: scale(.995); }
-.row .main { flex: 1; min-width: 0; }
+/* With the phone's text made larger (Chrome zooms the page: 150% lays it out 260 px wide, 200% 195 px), a row's name
+   keeps the width of about nine letters and reads whole, and what's beside it (a chip, a date, Connect) goes under it
+   when there isn't room, instead of squeezing the name to a letter a line. At full size nothing moves. */
+.row { flex-wrap: wrap; }
+.row .main { flex: 1 1 9ch; min-width: 9ch; }
 .row .t { font-weight: 600; display: block; overflow-wrap: anywhere; }
 .row .s { color: var(--ink2); font-size: 14px; display: block; }
-.row .meta { flex: none; text-align: right; font: 500 13px/1.3 var(--mono); color: var(--ink2); }
+.row .meta { flex: 0 1 auto; min-width: 0; text-align: right; font: 500 13px/1.3 var(--mono); color: var(--ink2); }
 .row.dim { opacity: .55; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
 .facts dt { color: var(--ink2); font-size: 14px; }
@@ -83,15 +103,17 @@ button.row:active, a.row:active { transform: scale(.995); }
 
 /* chips */
 .chip { display: inline-block; font: 600 12px/1 var(--body); letter-spacing: .06em; text-transform: uppercase; padding: 5px 8px; border-radius: 999px; background: var(--soft); color: var(--ink2); white-space: nowrap; }
-.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.ok { background: var(--ok-soft); color: var(--ok); } /* 4.67:1 light (#2D794D was 4.43), 6.13:1 dark */
 .chip.warn { background: var(--warn-soft); color: var(--warn); }
 .chip.bad { background: var(--bad-soft); color: var(--bad); }
 .chip.acc { background: var(--accent); color: var(--accent-ink); }
 
 /* buttons */
+/* the app's colour behind its button's words: 4.5:1 or more, light and dark (kit-checks), so each app's --accent is dark
+   enough for --accent-ink on it */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 2px solid var(--accent); background: var(--accent); color: var(--accent-ink); border-radius: 10px; padding: 10px 16px; font-weight: 600; min-height: 44px; text-decoration: none; }
 .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
-.btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.danger { background: var(--bad); border-color: var(--bad); color: var(--panel); } /* as the red toast: 6.5:1 light, 6.6:1 dark */
 .btn.danger.ghost { background: transparent; color: var(--bad); border-color: var(--bad-soft); }
 .btn.big { width: 100%; min-height: 64px; font-size: 20px; border-radius: 14px; }
 .btn.wide { width: 100%; }
@@ -107,7 +129,7 @@ button.row:active, a.row:active { transform: scale(.995); }
 .meter.warn > i { background: var(--warn); } .meter.bad > i { background: var(--bad); }
 
 /* notices */
-.notice { border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; background: var(--soft); }
+.notice { border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; background: var(--soft); overflow-wrap: anywhere; }
 .notice.ok { background: var(--ok-soft); color: var(--ok); }
 .notice.warn { background: var(--warn-soft); color: var(--warn); }
 .notice.bad { background: var(--bad-soft); color: var(--bad); }
@@ -118,18 +140,46 @@ button.row:active, a.row:active { transform: scale(.995); }
 .search { width: 100%; border: 2px solid var(--line); background: var(--panel); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; }
 
 /* forms in the sheet */
-dialog.sheet { border: 0; border-radius: 18px 18px 0 0; padding: 18px 16px calc(16px + env(safe-area-inset-bottom, 0)); width: 100%; max-width: 560px; margin: auto auto 0; background: var(--bg); color: var(--ink); max-height: 92vh; overflow: auto; }
+/* With the page resized above the on-screen keyboard (each index.html's interactive-widget=resizes-content), the sheet
+   fits what's left of the screen (dvh), and a field the focus moves to stops above the sticky Save bar. */
+dialog.sheet { border: 0; border-radius: 18px 18px 0 0; padding: 18px 16px calc(16px + env(safe-area-inset-bottom, 0)); width: 100%; max-width: 560px; margin: auto auto 0; background: var(--bg); color: var(--ink); max-height: 92vh; max-height: 92dvh; overflow: auto; scroll-padding-bottom: 84px; }
+dialog.sheet:has(.sheet-msg:not(:empty)) { scroll-padding-bottom: 120px; } /* the bar is taller with a refused Save's line */
 dialog.sheet::backdrop { background: rgba(0,0,0,.45); }
-dialog.sheet h2 { margin: 0 0 12px; }
+dialog.sheet h2 { margin: 0 0 12px; overflow-wrap: anywhere; }
+ul.plain li { overflow-wrap: anywhere; }
 .field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; font-weight: 600; font-size: 15px; }
 .field input, .field select, .field textarea { border: 2px solid var(--line); background: var(--panel); border-radius: 10px; padding: 10px 12px; font-weight: 400; font-size: 17px; width: 100%; }
 .field small { font-weight: 400; }
-.sheet-bar { display: flex; gap: 8px; align-items: center; margin-top: 6px; position: sticky; bottom: -16px; background: var(--bg); padding: 8px 0; }
+/* The buttons wrap on a narrow phone (320 px: "Keep 88 oz" over "Use 88 g"), 8 px apart either way. */
+.sheet-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; margin-top: 6px; position: sticky; bottom: -16px; background: var(--bg); padding: 8px 0; }
+.sheet-bar .sheet-msg { flex: 1 0 100%; margin: 0; } /* a Save the app refused, said above the buttons */
+.sheet-bar .sheet-msg:empty { position: absolute; } /* out of the rows, so no gap under it; not display: none, so it's still announced */
 
-/* toast */
-.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0)); transform: translate(-50%, 140%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-weight: 600; transition: transform .2s ease; max-width: calc(100vw - 32px); z-index: 10; }
-.toast.show { transform: translate(-50%, 0); }
-.toast.bad { background: var(--bad); color: #fff; }
+/* "Restored what you were typing." at the top of a long edit sheet, with Discard beside it */
+.draft-slot:empty { display: none; }
+.draft-note { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 8px 8px 8px 14px; }
+.draft-note p { flex: 1; min-width: 0; margin: 0; }
+.draft-note .btn { flex: none; background: var(--panel); }
+
+/* a checklist in a sheet (Bring back …?), each a row a thumb can't miss */
+.picks { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; list-style: none; }
+.pick { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.pick input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; margin: 0; }
+.pick span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pick .pick-note { display: block; font-size: 14px; } /* where a line is now, under it */
+.picks.group legend { font-weight: 600; font-size: 15px; padding: 0; margin: 0 0 2px; } /* the record a saved copy's lines go back to */
+
+/* toast: centred, as wide as its words up to the phone's width less the margins (left: 50% would halve that) */
+.toast { position: fixed; left: 16px; right: 16px; margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); bottom: calc(18px + env(safe-area-inset-bottom, 0)); transform: translateY(140%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-weight: 600; transition: transform .2s ease; z-index: 10; }
+.toast.show { transform: translateY(0); }
+.toast:empty { padding: 0; } /* the live region waits on the page from the start, out of sight */
+.toast.bad { background: var(--bad); color: var(--panel); } /* 6.5:1 light, 6.6:1 dark (white on the dark red was 2.4:1) */
+/* Undo beside the words: a 44 px target in the toast's own colours, the words wrapping beside or above it */
+.toast:has(.toast-act) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 14px; padding: 6px 8px 6px 16px; }
+.toast:has(.toast-act) > span { flex: 1 1 auto; min-width: 0; padding: 4px 0; }
+.toast-act { flex: none; min-height: 44px; padding: 8px 16px; border: 2px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font-weight: 700; }
+.toast-act:focus-visible { outline-color: currentColor; }
+.toast:not(.show) .toast-act { visibility: hidden; } /* gone with the toast: not a target, nor in the tab order */
 
 /* NFC panel (write a sticker) */
 .nfc { border: 2px dashed var(--line); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; }
@@ -143,9 +193,13 @@ dialog.sheet h2 { margin: 0 0 12px; }
 .jd-foot a:hover, .jd-foot a:focus-visible { text-decoration: underline; }
 .jd-foot span { margin: 0 6px; }
 
+/* Printing (Placard's QR backup cards, Mothball's tote labels): only the thing being printed, across the whole page,
+   and in the light palette even from a browser in dark mode. */
 @media print {
+  :root { --bg: #fff; --panel: #fff; --ink: #000; --ink2: #444; --ink3: #555; --line: #bbb; --soft: #eee; color-scheme: light; }
   body { background: #fff; color: #000; padding: 0; }
-  .no-print, .jd-foot, .top .icon-btn, .sync { display: none !important; }
+  .wrap { max-width: none; padding: 0; }
+  .no-print, .jd-foot, header.top, #edit-link, #demo-note, .sync, .toast { display: none !important; }
 }
 
 /* tables */
