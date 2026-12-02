@@ -137,26 +137,48 @@ export function refusedLine(doc) {
 // gives { value, filled, kept } for a field with rules of its own (Placard's details). Returns { doc, filled, kept }:
 // the fields filled in or added to, and the fields where this copy kept a value the file has blank, different or not
 // at all.
+// take(piece), for a saved copy (Save a copy's file, imported as a way back): each thing the file would bring back is
+// asked about first and goes in only when take says so, since a line or a note may have been taken out on purpose. A
+// piece is { path, line, n } for a line a list here hasn't got (n: which of the file's lines with those words, from 1),
+// or { path, value } for a field blank here; path is the field, then the field inside it for a card (a contact). A list
+// or a card that's blank here comes back a line or a field at a time. custom[field](here, file, take) is handed take
+// for its own pieces (path filled in). Without take, as before.
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 export const blank = v => v == null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length) || (isObj(v) && Object.values(v).every(blank));
 const lineKey = s => s.trim().toLowerCase();
-export function fillIn(here, file, custom = {}) {
+const strs = v => Array.isArray(v) && v.every(x => typeof x === 'string');
+// the file's lines a list here hasn't got (by their words, any case), each as take says
+function newLines(was, v, take, path) {
+  const have = new Set(was.map(lineKey)), seen = {};
+  return v.filter(x => {
+    if (!x.trim() || have.has(lineKey(x))) return false;
+    const n = seen[lineKey(x)] = (seen[lineKey(x)] || 0) + 1;
+    return !take || !!take({ path, line: x, n });
+  });
+}
+export function fillIn(here, file, custom = {}, take = null, path = []) {
   const doc = clone(here), filled = [], kept = [];
   for (const [k, v] of Object.entries(file)) {
     if (k === 'id' || k.startsWith('_')) continue;
-    const was = doc[k];
+    const was = doc[k], at = [...path, k];
     if (custom[k]) {
-      const r = custom[k](was, v);
+      const r = custom[k](was, v, take && (p => take({ ...p, path: at })));
       doc[k] = r.value; if (r.filled) filled.push(k); if (r.kept) kept.push(k);
     } else if (blank(v)) {
       if (!(k in doc)) doc[k] = clone(v); else if (!blank(was)) kept.push(k);
+    } else if (take && strs(v) && blank(was) && !isObj(was)) {
+      const add = newLines([], v, take, at);
+      if (add.length) { doc[k] = add; filled.push(k); }
+    } else if (take && isObj(v) && blank(was) && (was == null || isObj(was))) {
+      const r = fillIn(isObj(was) ? was : {}, v, {}, take, at);
+      if (r.filled.length) { doc[k] = r.doc; filled.push(k); }
     } else if (blank(was)) {
-      doc[k] = clone(v); filled.push(k);
+      if (!take || take({ path: at, value: v })) { doc[k] = clone(v); filled.push(k); }
     } else if (isObj(was) && isObj(v)) {
-      const r = fillIn(was, v);
+      const r = fillIn(was, v, {}, take, at);
       doc[k] = r.doc; if (r.filled.length) filled.push(k); if (r.kept.length) kept.push(k);
     } else if (Array.isArray(was) && Array.isArray(v) && [...was, ...v].every(x => typeof x === 'string')) {
-      const have = new Set(was.map(lineKey)), add = v.filter(x => x.trim() && !have.has(lineKey(x)));
+      const add = newLines(was, v, take, at);
       if (add.length) { doc[k] = [...was, ...add]; filled.push(k); }
       const theirs = new Set(v.map(lineKey));
       if (was.some(x => !theirs.has(lineKey(x)))) kept.push(k);

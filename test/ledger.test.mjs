@@ -893,6 +893,20 @@ test('an import fills in and never blanks or replaces: fillIn, what the toast sa
   assert.deepEqual(here.items, ['Timer plug', 'Clips'], 'the copy here was changed in place');
   assert.deepEqual(fillIn({ id: 'x', facts: [['a', '']] }, { facts: [['a', 'b']] }, { facts: (h, f) => ({ value: f, filled: true, kept: false }) }),
     { doc: { id: 'x', facts: [['a', 'b']] }, filled: ['facts'], kept: [] });
+  // a saved copy's: take is asked about each thing the file would bring back (a line, a field blank here, a field of a
+  // card, a custom rule's own), and only what it takes goes in; what it turns down is left as it is here
+  const asked = [], file = { id: '01', items: ['clips ', 'Spare fuses', 'Hooks', 'Hooks'], note: 'Check the timer.', season: 'christmas', contact: { phone: '555-0144', email: 'a@b.c' },
+    list: ['Fan', 'Cooler'], facts: [['a', 'b']] };
+  const t = fillIn({ ...here, list: [] }, file, { facts: (h, f, take) => ({ value: take({ line: 'a: b' }) ? f : h, filled: true, kept: false }) },
+    p => { asked.push(p); return !['Spare fuses', 'Cooler'].includes(p.line) && p.path.join('.') !== 'contact.email' && p.path[0] !== 'note'; });
+  assert.deepEqual(asked, [{ path: ['items'], line: 'Spare fuses', n: 1 }, { path: ['items'], line: 'Hooks', n: 1 }, { path: ['items'], line: 'Hooks', n: 2 },
+    { path: ['note'], value: 'Check the timer.' }, { path: ['season'], value: 'christmas' }, { path: ['contact', 'phone'], value: '555-0144' },
+    { path: ['contact', 'email'], value: 'a@b.c' }, { path: ['list'], line: 'Fan', n: 1 }, { path: ['list'], line: 'Cooler', n: 1 }, { path: ['facts'], line: 'a: b' }]);
+  assert.deepEqual(t.doc, { ...here, items: ['Timer plug', 'Clips', 'Hooks', 'Hooks'], season: 'christmas', contact: { name: 'Lab Owner', phone: '555-0144', email: '' },
+    list: ['Fan'], facts: [['a', 'b']] });
+  const no = fillIn(here, { note: 'Check the timer.', items: ['Spare fuses'], contact: { phone: '555-0144' }, list: ['Fan'] }, {}, () => false);
+  assert.deepEqual([no.doc, no.filled], [here, []], 'turned down, and it went in anyway');
+  assert.deepEqual(here.items, ['Timer plug', 'Clips'], 'the copy here was changed in place');
   assert.equal(importSummary({ added: 2, filled: 3, kept: 4 }), 'Added 2, filled in 3, kept your edits.');
   assert.equal(importSummary({ added: 1, skipped: ['id "Tote 6"'] }, ['page', 'pages']), 'Added 1 page; skipped 1 (id "Tote 6").');
   assert.equal(importSummary({ added: 16 }, ['page', 'pages']), 'Added 16 pages.');
